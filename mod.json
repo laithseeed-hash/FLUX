@@ -1,0 +1,13 @@
+
+{
+  "geode": "6.2.0",
+  "gd": {
+    "android": "2.2091"
+  },
+  "id": "community.flux",
+  "name": "Flux",
+  "version": "v0.1.0",
+  "developer": "Community",
+  "description": "A clean, precision-focused Geometry Dash macro recorder and playback mod.",
+  "dependencies": {}
+}
