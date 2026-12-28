@@ -2,22 +2,42 @@
 #pragma once
 
 #include <Geode/Geode.hpp>
-#include <Geode/modify/MenuLayer.hpp>
+#include <Geode/modify/PlayLayer.hpp>
 #include "../ui/MainPanel.hpp"
 
 using namespace geode::prelude;
 
-class $modify(FluxMenuLayer, MenuLayer) {
-    bool init() {
-        if (!MenuLayer::init())
+class $modify(FluxPlayLayer, PlayLayer) {
+    bool init(GJGameLevel* level, bool useReplay, bool dontCreateObjects) {
+        if (!PlayLayer::init(level, useReplay, dontCreateObjects))
             return false;
 
-        auto panel = flux::MainPanel::create();
+        auto button = CCMenuItemSpriteExtra::create(
+            CCSprite::createWithSpriteFrameName("GJ_plusBtn_001.png"),
+            this,
+            menu_selector(FluxPlayLayer::onFluxButton)
+        );
 
-        if (panel) {
-            this->addChild(panel, 100);
+        if (button) {
+            auto menu = CCMenu::create();
+            menu->setID("flux-floating-menu");
+            menu->setPosition({0.f, 0.f});
+
+            button->setPosition({35.f, 35.f});
+            button->setScale(0.75f);
+
+            menu->addChild(button);
+            this->addChild(menu, 1000);
         }
 
         return true;
+    }
+
+    void onFluxButton(CCObject*) {
+        auto panel = flux::MainPanel::create();
+
+        if (panel) {
+            this->addChild(panel, 1001);
+        }
     }
 };
