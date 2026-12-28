@@ -8,12 +8,19 @@
 using namespace geode::prelude;
 
 class $modify(FluxPlayLayer, PlayLayer) {
-    bool init(GJGameLevel* level, bool useReplay, bool dontCreateObjects) {
-        if (!PlayLayer::init(level, useReplay, dontCreateObjects))
+    bool init(GJGameLevel* level, bool dontCreateObjects) {
+        if (!PlayLayer::init(level, dontCreateObjects))
             return false;
 
+        auto sprite = CCSprite::createWithSpriteFrameName(
+            "GJ_plusBtn_001.png"
+        );
+
+        if (!sprite)
+            return true;
+
         auto button = CCMenuItemSpriteExtra::create(
-            CCSprite::createWithSpriteFrameName("GJ_plusBtn_001.png"),
+            sprite,
             this,
             menu_selector(FluxPlayLayer::onFluxButton)
         );
