@@ -1,5 +1,6 @@
 #pragma once
 // Pure macro logic with no game dependencies, so it can be unit tested.
+#include <cmath>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -15,11 +16,19 @@ struct Input {
     int button = 1;       // 1 = jump, 2 = left, 3 = right
     bool player1 = true;
     bool down = false;
+    bool placed = false;  // whether x/y hold the player's position
+    float x = 0.f, y = 0.f;
+
+    bool driftedFrom(float px, float py, float limit = 5.f) const {
+        return placed && (std::abs(px - x) > limit || std::abs(py - y) > limit);
+    }
 };
 
 class Macro {
 public:
     std::vector<Input> inputs;
+    std::string name;
+    long long date = 0; // unix seconds, 0 = unknown (old files)
 
     void add(Input in) { inputs.push_back(in); }
 
@@ -43,9 +52,12 @@ public:
 
     std::string serialize() const {
         std::ostringstream out;
-        out << "FLUX1\n";
+        out.precision(9);
+        out << "FLUX2\nname " << name << "\ndate " << date << '\n';
         for (auto const& in : inputs) {
-            out << in.tick << ' ' << in.button << ' ' << in.player1 << ' ' << in.down << '\n';
+            out << in.tick << ' ' << in.button << ' ' << in.player1 << ' ' << in.down;
+            if (in.placed) out << ' ' << in.x << ' ' << in.y;
+            out << '\n';
         }
         return out.str();
     }
@@ -53,8 +65,16 @@ public:
     static std::optional<Macro> parse(std::string const& data) {
         std::istringstream in(data);
         std::string line;
-        if (!std::getline(in, line) || line != "FLUX1") return std::nullopt;
+        if (!std::getline(in, line) || (line != "FLUX1" && line != "FLUX2")) return std::nullopt;
         Macro macro;
+        if (line == "FLUX2") {
+            if (!std::getline(in, line) || line.rfind("name ", 0) != 0) return std::nullopt;
+            macro.name = line.substr(5);
+            std::string tag;
+            if (!std::getline(in, line)) return std::nullopt;
+            std::istringstream row(line);
+            if (!(row >> tag >> macro.date) || tag != "date") return std::nullopt;
+        }
         uint32_t last = 0;
         while (std::getline(in, line)) {
             std::istringstream row(line);
@@ -62,6 +82,8 @@ public:
             if (!(row >> i.tick >> i.button >> i.player1 >> i.down)) return std::nullopt;
             if (i.tick < last || i.button < 1 || i.button > 3) return std::nullopt;
             last = i.tick;
+            float x = 0.f, y = 0.f;
+            if (row >> x >> y) { i.placed = true; i.x = x; i.y = y; }
             macro.add(i);
         }
         return macro;

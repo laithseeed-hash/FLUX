@@ -50,6 +50,8 @@ protected:
     bool m_leaving = false;
     std::vector<CCNode*> m_page;
     std::vector<Row> m_rows;
+    TextInput* m_name = nullptr;
+    CCLabelBMFont* m_info = nullptr;
     Box* m_border = nullptr;
     CCLabelBMFont* m_logo = nullptr;
     CCLayerColor* m_underline = nullptr;
@@ -111,6 +113,8 @@ protected:
         for (auto node : m_page) node->removeFromParent();
         m_page.clear();
         m_rows.clear();
+        m_name = nullptr;
+        m_info = nullptr;
         float y = 166.f;
         for (int i = 0; i < static_cast<int>(std::size(flux::SETTINGS)); ++i) {
             auto const& s = flux::SETTINGS[i];
@@ -146,6 +150,17 @@ protected:
             y -= 24.f;
         }
         if (m_fluxTab == 0) {
+            m_name = TextInput::create(180.f, "Name this macro");
+            m_name->setCommonFilter(CommonFilter::Name);
+            m_name->setMaxCharCount(24);
+            m_name->setScale(.7f);
+            m_name->setPosition({100.f, 66.f});
+            m_name->setCallback([this](std::string const& value) { this->rename(value); });
+            m_mainLayer->addChild(m_name, 1);
+            this->enter(m_name);
+            m_info = text(m_mainLayer, "", .28f, {285.f, 66.f});
+            this->enter(m_info);
+            this->showSlot();
             this->enter(this->pill("Record", 82.f, 28.f, {200, 55, 75}, {64.f, 34.f}, menu_selector(FluxMenu::onRecord), 0));
             this->enter(this->pill("Play", 82.f, 28.f, {40, 150, 95}, {155.f, 34.f}, menu_selector(FluxMenu::onPlay), 0));
             this->enter(this->pill("Stop", 82.f, 28.f, OFF_COLOR, {246.f, 34.f}, menu_selector(FluxMenu::onStop), 0));
@@ -164,6 +179,37 @@ protected:
         for (auto const& row : m_rows) {
             if (row.track) row.track->setColor(flux::get(flux::SETTINGS[row.setting].key) ? c : OFF_COLOR);
         }
+    }
+
+    void showSlot() {
+        auto pl = PlayLayer::get();
+        if (!pl || !m_name) return;
+        auto macro = readSlot(pl, flux::get("slot"));
+        m_name->setString(macro ? macro->name : "");
+        std::string info = "Empty slot";
+        if (macro) {
+            info = std::to_string(macro->inputs.size()) + " inputs";
+            if (macro->date > 0) {
+                auto when = static_cast<std::time_t>(macro->date);
+                char day[16] = {};
+                if (auto local = std::localtime(&when)) std::strftime(day, sizeof(day), "%Y-%m-%d", local);
+                info = std::string(day) + "  |  " + info;
+            }
+        }
+        m_info->setString(info.c_str());
+    }
+
+    void rename(std::string const& value) {
+        auto pl = PlayLayer::get();
+        if (!pl) return;
+        int slot = flux::get("slot");
+        auto macro = readSlot(pl, slot);
+        if (!macro) return; // nothing saved here yet
+        macro->name = value;
+        if (file::writeStringSafe(macroPath(pl->m_level, slot), macro->serialize()).isErr()) {
+            return notify("FLUX: rename failed");
+        }
+        if (bot.macro.date == macro->date) bot.macro.name = value;
     }
 
     void onTab(CCObject* sender) {
@@ -191,6 +237,7 @@ protected:
             int steps = static_cast<int>(std::lround(row.slider->getValue() * (s.max - s.min) / s.step));
             flux::set(s, s.min + steps * s.step);
             row.value->setString(std::to_string(flux::get(s.key)).c_str());
+            if (std::string_view(s.key) == "slot") this->showSlot();
         }
     }
 

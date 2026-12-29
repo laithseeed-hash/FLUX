@@ -17,6 +17,16 @@ int main() {
     m.rewind(0);
     assert(m.inputs.empty());
     assert(!Macro::parse("garbage"));
+    auto old = Macro::parse("FLUX1\n3 1 1 1\n");
+    assert(old && old->name.empty() && !old->inputs[0].placed);
+    Macro named;
+    named.name = "My best run";
+    named.date = 1798500000;
+    named.add({4, 1, true, true, true, 1234.5f, 105.25f});
+    auto back = Macro::parse(named.serialize());
+    assert(back && back->name == named.name && back->date == named.date);
+    assert(!back->inputs[0].driftedFrom(1236.f, 105.f));
+    assert(back->inputs[0].driftedFrom(1260.f, 105.f));
     assert(!Macro::parse("FLUX1\n9 1 1 1\n3 1 1 0\n"));
     assert(!Macro::parse("FLUX1\n1 7 1 1\n"));
     std::puts("all tests passed");

@@ -5,7 +5,8 @@
 #include <Geode/utils/file.hpp>
 #include <Geode/modify/CCScheduler.hpp>
 
-#include <filesystem>
+#include <ctime>
+#include <optional>
 
 #include "Macro.hpp"
 #include "Settings.hpp"
@@ -27,6 +28,8 @@ struct Bot {
     bool resetting = false;
     bool unsaved = false;
     int slot = 1; // locked in when recording starts
+    bool warned = false;
+    cocos2d::CCPoint at[2]; // player positions when this physics step began
 } bot;
 
 void notify(std::string const& text) {
@@ -53,7 +56,18 @@ bool occupied(PlayLayer* pl, int slot) {
     return file::readString(macroPath(pl->m_level, slot)).isOk();
 }
 
+std::optional<flux::Macro> readSlot(PlayLayer* pl, int slot) {
+    auto res = file::readString(macroPath(pl->m_level, slot));
+    if (res.isErr()) return std::nullopt;
+    return flux::Macro::parse(res.unwrap());
+}
+
 void writeSlot(PlayLayer* pl, int slot) {
+    // A new recording keeps the name already given to this slot.
+    if (bot.macro.name.empty()) {
+        if (auto old = readSlot(pl, slot)) bot.macro.name = old->name;
+    }
+    bot.macro.date = static_cast<long long>(std::time(nullptr));
     auto res = file::writeStringSafe(macroPath(pl->m_level, slot), bot.macro.serialize());
     if (res.isErr()) return notify("FLUX: save FAILED");
     bot.unsaved = false;
@@ -100,7 +114,15 @@ class $modify(GJBaseGameLayer) {
             if (bot.mode == Mode::Playing && !bot.injecting && flux::get("block")) return;
             if (bot.mode == Mode::Recording) {
                 uint32_t tick = bot.inStep ? bot.stepTick : m_gameState.m_currentProgress;
-                bot.macro.add({tick, button, isPlayer1, down});
+                auto player = isPlayer1 ? m_player1 : m_player2;
+                flux::Input input{tick, button, isPlayer1, down};
+                if (player) {
+                    auto at = bot.inStep ? bot.at[isPlayer1 ? 0 : 1] : player->getPosition();
+                    input.placed = true;
+                    input.x = at.x;
+                    input.y = at.y;
+                }
+                bot.macro.add(input);
                 bot.unsaved = true;
             }
         }
@@ -114,11 +136,18 @@ class $modify(GJBaseGameLayer) {
 
         bot.stepTick = m_gameState.m_currentProgress;
         bot.inStep = true;
+        if (m_player1) bot.at[0] = m_player1->getPosition();
+        if (m_player2) bot.at[1] = m_player2->getPosition();
         if (bot.mode == Mode::Playing) {
             auto const& inputs = bot.macro.inputs;
             bot.injecting = true;
             while (bot.next < inputs.size() && inputs[bot.next].tick <= bot.stepTick) {
                 auto const in = inputs[bot.next++];
+                auto pos = bot.at[in.player1 ? 0 : 1];
+                if (!bot.warned && in.tick == bot.stepTick && in.driftedFrom(pos.x, pos.y)) {
+                    bot.warned = true;
+                    notify("FLUX: playback drifted at input " + std::to_string(bot.next));
+                }
                 this->handleButton(in.down, in.button, in.player1);
             }
             bot.injecting = false;
@@ -144,6 +173,7 @@ class $modify(PlayLayer) {
         bot.resetting = true;
         PlayLayer::resetLevel();
         bot.resetting = false;
+        bot.warned = false;
 
         // Checkpoints restore the tick counter, so this covers practice mode too.
         uint32_t tick = m_gameState.m_currentProgress;
