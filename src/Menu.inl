@@ -350,7 +350,7 @@ public:
         auto local = this->convertTouchToNodeSpace(touch);
         if (menuOpen || m_pressed || ccpDistance(local, m_root->getPosition()) > 28.f * m_scale) return false;
         m_start = local;
-        m_grab = {m_root->getPositionX() - local.x, m_root->getPositionY() - local.y};
+        m_grab = CCPoint{m_root->getPositionX() - local.x, m_root->getPositionY() - local.y};
         m_target = m_root->getPosition();
         m_moved = false;
         m_pressed = true;
