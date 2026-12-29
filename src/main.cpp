@@ -31,7 +31,7 @@ void notify(std::string const& text) {
     Notification::create(text)->show();
 }
 
-std::filesystem::path macroPath(GJGameLevel* level) {
+asp::fs::Path macroPath(GJGameLevel* level) {
     std::string key = std::to_string(level->m_levelID.value());
     if (level->m_levelID.value() <= 0) {
         key = "local-";
