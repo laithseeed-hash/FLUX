@@ -100,6 +100,8 @@ protected:
     bool m_leaving = false;
     std::vector<CCNode*> m_page;
     std::vector<Row> m_rows;
+    struct Entry { asp::fs::Path path; std::string file; flux::Macro macro; };
+    std::vector<Entry> m_library;
     TextInput* m_name = nullptr;
     CCLabelBMFont* m_info = nullptr;
     Box* m_border = nullptr;
@@ -116,15 +118,15 @@ protected:
         box(m_mainLayer, 92.f, 216.f, {255, 255, 255}, 10, {52.f, 112.f}, -1);
         m_logo = text(m_mainLayer, "FLUX", .65f, {62.f, 248.f});
 
-        char const* tabs[] = {"Macro", "Effects", "HUD", "Menu", "Sound"};
-        for (int i = 0; i < 5; ++i) {
-            this->pill(tabs[i], 78.f, 30.f, {40, 43, 66}, {54.f, 200.f - i * 38.f}, menu_selector(FluxMenu::onTab), i);
+        char const* tabs[] = {"Macro", "Effects", "HUD", "Menu", "Sound", "Library"};
+        for (int i = 0; i < 6; ++i) {
+            this->pill(tabs[i], 78.f, 28.f, {40, 43, 66}, {54.f, 200.f - i * 33.f}, menu_selector(FluxMenu::onTab), i);
         }
-        m_underline = CCLayerColor::create({255, 255, 255, 255}, 3.f, 30.f);
-        m_underline->setPosition({9.f, 185.f});
+        m_underline = CCLayerColor::create({255, 255, 255, 255}, 3.f, 28.f);
+        m_underline->setPosition({9.f, 186.f});
         m_mainLayer->addChild(m_underline, 2);
 
-        m_searchBox = TextInput::create(220.f, "Search all settings");
+        m_searchBox = TextInput::create(220.f, "Search");
         m_searchBox->setCommonFilter(CommonFilter::Name);
         m_searchBox->setMaxCharCount(20);
         m_searchBox->setScale(.7f);
@@ -187,6 +189,7 @@ protected:
         m_rows.clear();
         m_name = nullptr;
         m_info = nullptr;
+        if (m_fluxTab == 5) return this->buildLibrary();
 
         std::vector<int> found;
         for (int i = 0; i < static_cast<int>(std::size(flux::SETTINGS)); ++i) {
@@ -311,14 +314,139 @@ protected:
         if (bot.macro.date == macro->date) bot.macro.name = value;
     }
 
+    void scan() {
+        m_library.clear();
+        auto files = file::readDirectory(Mod::get()->getSaveDir());
+        if (files.isErr()) return notify("FLUX: could not read the library");
+        for (auto const& path : files.unwrap()) {
+            std::string full = path.string();
+            if (!full.ends_with(".flux")) continue;
+            auto content = file::readString(path);
+            if (content.isErr()) continue;
+            auto macro = flux::Macro::parse(content.unwrap());
+            if (!macro) continue; // damaged files are left untouched
+            auto stem = full.substr(full.find_last_of('/') + 1);
+            stem.resize(stem.size() - 5);
+            m_library.push_back({path, stem, std::move(*macro)});
+        }
+    }
+
+    static std::string title(Entry const& e) {
+        return e.macro.name.empty() ? "Unnamed" : e.macro.name;
+    }
+
+    void buildLibrary() {
+        int sort = Mod::get()->getSavedValue<int>("library-sort", 0);
+        std::vector<int> found;
+        for (int i = 0; i < static_cast<int>(m_library.size()); ++i) {
+            auto const& e = m_library[i];
+            if (lower(e.macro.name + " " + e.macro.level + " " + e.file).find(m_query) != std::string::npos) {
+                found.push_back(i);
+            }
+        }
+        std::stable_sort(found.begin(), found.end(), [this, sort](int a, int b) {
+            auto const& x = m_library[a].macro;
+            auto const& y = m_library[b].macro;
+            if (x.favorite != y.favorite) return x.favorite;
+            if (sort == 1) return lower(x.name) < lower(y.name);
+            if (sort == 2) return x.inputs.size() > y.inputs.size();
+            return x.date > y.date;
+        });
+        int count = static_cast<int>(found.size());
+        int pages = std::max(1, (count + 3) / 4);
+        m_list = std::clamp(m_list, 0, pages - 1);
+        m_prev->setVisible(pages > 1);
+        m_next->setVisible(pages > 1);
+        m_pageLabel->setString(pages > 1 ? (std::to_string(m_list + 1) + " / " + std::to_string(pages)).c_str() : "");
+
+        float y = 200.f;
+        for (int n = m_list * 4; n < std::min(count, m_list * 4 + 4); ++n) {
+            int i = found[n];
+            auto const& e = m_library[i];
+            this->enter(box(m_mainLayer, 328.f, 32.f, {255, 255, 255}, 14, {268.f, y}));
+            auto name = text(m_mainLayer, ((e.macro.favorite ? "* " : "") + title(e)).c_str(), .32f, {112.f, y + 6.f});
+            name->setAnchorPoint({0.f, .5f});
+            name->limitLabelWidth(175.f, .32f, .15f);
+            this->enter(name);
+            std::string info = e.macro.level.empty() ? e.file : e.macro.level;
+            if (e.macro.date > 0) {
+                auto when = static_cast<std::time_t>(e.macro.date);
+                char day[16] = {};
+                if (auto local = std::localtime(&when)) std::strftime(day, sizeof(day), "%Y-%m-%d", local);
+                info += std::string(" | ") + day;
+            }
+            info += " | " + std::to_string(e.macro.inputs.size()) + " inputs";
+            auto desc = CCLabelBMFont::create(info.c_str(), "chatFont.fnt");
+            desc->setAnchorPoint({0.f, .5f});
+            desc->limitLabelWidth(180.f, .45f, .2f);
+            desc->setPosition({112.f, y - 8.f});
+            m_mainLayer->addChild(desc, 1);
+            this->enter(desc);
+            this->enter(this->pill("Fav", 36.f, 26.f, e.macro.favorite ? ccColor3B{170, 130, 30} : OFF_COLOR, {320.f, y}, menu_selector(FluxMenu::onFavorite), i));
+            this->enter(this->pill("Use", 40.f, 26.f, {40, 150, 95}, {365.f, y}, menu_selector(FluxMenu::onUse), i));
+            this->enter(this->pill("X", 30.f, 26.f, {200, 55, 75}, {408.f, y}, menu_selector(FluxMenu::onDelete), i));
+            y -= 36.f;
+        }
+        if (!count) {
+            this->enter(text(m_mainLayer, m_library.empty() ? "No saved macros yet" : "No matches", .4f, {268.f, 150.f}));
+        }
+        char const* sorts[] = {"Newest", "Name", "Inputs"};
+        this->enter(this->pill(sorts[std::clamp(sort, 0, 2)], 76.f, 26.f, OFF_COLOR, {144.f, 34.f}, menu_selector(FluxMenu::onSort), 0));
+        m_color = {0, 0, 0};
+    }
+
+    // Rebuild next frame, so a button is never removed inside its own tap.
+    void later() {
+        queueInMainThread([self = Ref<FluxMenu>(this)] {
+            if (self->m_fluxTab != 5) return;
+            self->scan();
+            self->build();
+        });
+    }
+
+    void onSort(CCObject*) {
+        int sort = Mod::get()->getSavedValue<int>("library-sort", 0);
+        Mod::get()->setSavedValue<int>("library-sort", (sort + 1) % 3);
+        this->later();
+    }
+
+    void onFavorite(CCObject* sender) {
+        auto& e = m_library[sender->getTag()];
+        e.macro.favorite = !e.macro.favorite;
+        if (file::writeStringSafe(e.path, e.macro.serialize()).isErr()) notify("FLUX: save FAILED");
+        this->later();
+    }
+
+    // Copies a library macro into the selected slot of the open level.
+    void onUse(CCObject* sender) {
+        auto pl = PlayLayer::get();
+        if (!pl) return notify("FLUX: open a level first");
+        if (bot.mode != Mode::Idle) return notify("FLUX: press Stop first");
+        if (pending()) return notify("FLUX: save your recording first");
+        bot.macro = m_library[sender->getTag()].macro;
+        save(pl, true);
+        this->later();
+    }
+
+    void onDelete(CCObject* sender) {
+        auto const& e = m_library[sender->getTag()];
+        createQuickPopup("FLUX", "Delete <cr>" + title(e) + "</c>? This can't be undone.", "Cancel", "Delete",
+            [self = Ref<FluxMenu>(this), path = e.path](FLAlertLayer*, bool yes) {
+                if (!yes) return;
+                if (asp::fs::removeFile(path).isErr()) notify("FLUX: delete failed");
+                self->later();
+            });
+    }
+
     void onTab(CCObject* sender) {
-        if (m_leaving || (sender->getTag() == m_fluxTab && m_query.empty())) return;
+        if (m_leaving || (sender->getTag() == m_fluxTab && m_query.empty() && m_fluxTab != 5)) return;
         m_fluxTab = sender->getTag();
         m_list = 0;
         m_query.clear();
         m_searchBox->setString("");
+        if (m_fluxTab == 5) this->scan();
         m_underline->stopAllActions();
-        m_underline->runAction(CCEaseSineOut::create(CCMoveTo::create(.18f, {9.f, 185.f - m_fluxTab * 38.f})));
+        m_underline->runAction(CCEaseSineOut::create(CCMoveTo::create(.18f, {9.f, 186.f - m_fluxTab * 33.f})));
         this->build();
     }
 

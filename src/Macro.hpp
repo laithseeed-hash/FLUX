@@ -1,5 +1,6 @@
 #pragma once
 // Pure macro logic with no game dependencies, so it can be unit tested.
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <map>
@@ -24,8 +25,17 @@ struct Input {
     }
 };
 
+// FNV-1a: stable across builds, used to tell same-named levels apart.
+inline uint64_t fingerprint(std::string const& data) {
+    uint64_t hash = 14695981039346656037ull;
+    for (unsigned char c : data) hash = (hash ^ c) * 1099511628211ull;
+    return hash;
+}
+
 class Macro {
 public:
+    std::string level; // level it was recorded on
+    bool favorite = false;
     std::vector<Input> inputs;
     std::string name;
     long long date = 0; // unix seconds, 0 = unknown (old files)
@@ -54,6 +64,8 @@ public:
         std::ostringstream out;
         out.precision(9);
         out << "FLUX2\nname " << name << "\ndate " << date << '\n';
+        if (!level.empty()) out << "level " << level << '\n';
+        if (favorite) out << "fav 1\n";
         for (auto const& in : inputs) {
             out << in.tick << ' ' << in.button << ' ' << in.player1 << ' ' << in.down;
             if (in.placed) out << ' ' << in.x << ' ' << in.y;
@@ -74,6 +86,13 @@ public:
             if (!std::getline(in, line)) return std::nullopt;
             std::istringstream row(line);
             if (!(row >> tag >> macro.date) || tag != "date") return std::nullopt;
+        }
+        // Optional header lines start with a letter; inputs start with a digit.
+        while (std::isalpha(in.peek())) {
+            std::getline(in, line);
+            if (line.rfind("level ", 0) == 0) macro.level = line.substr(6);
+            else if (line == "fav 1") macro.favorite = true;
+            else return std::nullopt;
         }
         uint32_t last = 0;
         while (std::getline(in, line)) {

@@ -5,6 +5,8 @@
 #include <Geode/modify/PauseLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
 #include <Geode/utils/file.hpp>
+#include <asp/fs.hpp>
+#include <algorithm>
 #include <Geode/modify/CCScheduler.hpp>
 
 #include <ctime>
@@ -38,13 +40,14 @@ void notify(std::string const& text) {
     Notification::create(text)->show();
 }
 
-asp::fs::Path macroPath(GJGameLevel* level, int slot) {
+asp::fs::Path macroPath(GJGameLevel* level, int slot, bool legacy = false) {
     std::string key = std::to_string(level->m_levelID.value());
     if (level->m_levelID.value() <= 0) {
         key = "local-";
         for (char c : std::string(level->m_levelName)) {
             key += std::isalnum(static_cast<unsigned char>(c)) ? c : '_';
         }
+        if (!legacy) key += fmt::format("-{:016x}", flux::fingerprint(std::string(level->m_levelString)));
     }
     if (slot > 1) key += "-s" + std::to_string(slot);
     return Mod::get()->getSaveDir() / (key + ".flux");
@@ -54,21 +57,33 @@ bool pending() {
     return bot.unsaved && !bot.macro.inputs.empty();
 }
 
+// Falls back to the name-only file older versions wrote for your own levels.
+std::optional<std::string> readText(PlayLayer* pl, int slot) {
+    auto res = file::readString(macroPath(pl->m_level, slot));
+    if (res.isOk()) return res.unwrap();
+    if (pl->m_level->m_levelID.value() <= 0) {
+        auto old = file::readString(macroPath(pl->m_level, slot, true));
+        if (old.isOk()) return old.unwrap();
+    }
+    return std::nullopt;
+}
+
 bool occupied(PlayLayer* pl, int slot) {
-    return file::readString(macroPath(pl->m_level, slot)).isOk();
+    return readText(pl, slot).has_value();
 }
 
 std::optional<flux::Macro> readSlot(PlayLayer* pl, int slot) {
-    auto res = file::readString(macroPath(pl->m_level, slot));
-    if (res.isErr()) return std::nullopt;
-    return flux::Macro::parse(res.unwrap());
+    auto text = readText(pl, slot);
+    if (!text) return std::nullopt;
+    return flux::Macro::parse(*text);
 }
 
 void writeSlot(PlayLayer* pl, int slot) {
     // A new recording keeps the name already given to this slot.
-    if (bot.macro.name.empty()) {
-        if (auto old = readSlot(pl, slot)) bot.macro.name = old->name;
-    }
+    auto old = readSlot(pl, slot);
+    if (bot.macro.name.empty() && old) bot.macro.name = old->name;
+    bot.macro.favorite = old && old->favorite;
+    bot.macro.level = std::string(pl->m_level->m_levelName);
     bot.macro.date = static_cast<long long>(std::time(nullptr));
     auto res = file::writeStringSafe(macroPath(pl->m_level, slot), bot.macro.serialize());
     if (res.isErr()) return notify("FLUX: save FAILED");
@@ -97,9 +112,9 @@ void save(PlayLayer* pl, bool canAsk) {
 enum class Load { Ok, Empty, Damaged };
 
 Load load(PlayLayer* pl) {
-    auto res = file::readString(macroPath(pl->m_level, flux::get("slot")));
-    if (res.isErr()) return Load::Empty;
-    auto macro = flux::Macro::parse(res.unwrap());
+    auto text = readText(pl, flux::get("slot"));
+    if (!text) return Load::Empty;
+    auto macro = flux::Macro::parse(*text);
     if (!macro || macro->inputs.empty()) return Load::Damaged;
     bot.macro = std::move(*macro);
     bot.unsaved = false;

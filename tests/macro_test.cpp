@@ -22,9 +22,13 @@ int main() {
     Macro named;
     named.name = "My best run";
     named.date = 1798500000;
+    named.level = "My Level";
+    named.favorite = true;
+    assert(flux::fingerprint("abc") != flux::fingerprint("abd"));
     named.add({4, 1, true, true, true, 1234.5f, 105.25f});
     auto back = Macro::parse(named.serialize());
     assert(back && back->name == named.name && back->date == named.date);
+    assert(back->level == "My Level" && back->favorite);
     assert(!back->inputs[0].driftedFrom(1236.f, 105.f));
     assert(back->inputs[0].driftedFrom(1260.f, 105.f));
     assert(!Macro::parse("FLUX1\n9 1 1 1\n3 1 1 0\n"));
