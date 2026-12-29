@@ -207,6 +207,18 @@ protected:
     }
     void finish() { Popup::onClose(nullptr); }
 
+    // Asks first if `next` would throw away an unsaved recording.
+    bool blocked(void (FluxMenu::*next)(CCObject*)) {
+        if (!pending()) return false;
+        createQuickPopup("FLUX", "Discard the unsaved recording?", "Cancel", "Discard",
+            [self = Ref<FluxMenu>(this), next](FLAlertLayer*, bool yes) {
+                if (!yes) return;
+                bot.unsaved = false;
+                (self.data()->*next)(nullptr);
+            });
+        return true;
+    }
+
     void begin(Mode mode) {
         auto pl = PlayLayer::get();
         Ref<PauseLayer> pause = m_pause;
@@ -214,29 +226,37 @@ protected:
         pause->onResume(nullptr);
         bot.mode = mode;
         bot.next = 0;
+        bot.slot = flux::get("slot");
+        if (Loader::get()->isModLoaded("syzzi.click_between_frames")) {
+            notify("FLUX: turn off Click Between Frames");
+        }
         flux::totalClicks = 0;
         pl->resetLevelFromStart();
     }
     void onRecord(CCObject*) {
-        if (m_leaving || !PlayLayer::get()) return;
+        if (m_leaving || !PlayLayer::get() || this->blocked(&FluxMenu::onRecord)) return;
         bot.macro = {};
         this->begin(Mode::Recording);
     }
     void onPlay(CCObject*) {
         auto pl = PlayLayer::get();
-        if (m_leaving || !pl) return;
-        if (!load(pl)) return notify("FLUX: this slot is empty");
+        if (m_leaving || !pl || this->blocked(&FluxMenu::onPlay)) return;
+        auto result = load(pl);
+        if (result != Load::Ok) {
+            return notify(result == Load::Empty ? "FLUX: this slot is empty" : "FLUX: that macro file is damaged");
+        }
         this->begin(Mode::Playing);
     }
     void onSave(CCObject*) {
-        if (auto pl = PlayLayer::get()) save(pl);
+        if (auto pl = PlayLayer::get()) save(pl, true);
     }
     void onStop(CCObject*) {
         if (m_leaving) return;
         auto pl = PlayLayer::get();
-        if (pl && bot.mode == Mode::Recording) save(pl);
+        bool recording = bot.mode == Mode::Recording;
+        Popup::onClose(nullptr);
+        if (pl && recording) save(pl, true);
         bot.mode = Mode::Idle;
-        this->onClose(nullptr);
     }
 
 public:
@@ -377,6 +397,16 @@ public:
 };
 
 class $modify(PauseLayer) {
+    void onQuit(CCObject* sender) {
+        if (!pending()) return PauseLayer::onQuit(sender);
+        createQuickPopup("FLUX", "Leave and lose the unsaved recording?", "Stay", "Leave",
+            [self = Ref<PauseLayer>(this)](FLAlertLayer*, bool leave) {
+                if (!leave) return;
+                bot.unsaved = false;
+                self->onQuit(nullptr);
+            });
+    }
+
     void customSetup() {
         PauseLayer::customSetup();
         if (PlayLayer::get()) this->addChild(FloatingButton::create(this), 10);

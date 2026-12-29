@@ -1,4 +1,6 @@
 #pragma once
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <deque>
@@ -14,42 +16,65 @@ inline std::deque<Clock::time_point>& clicks() {
     return value;
 }
 inline int totalClicks = 0;
-inline int liveParticles = 0;
+class Sparks;
+inline Sparks* activeSparks = nullptr;
 
-// A small square that flies out, fades and removes itself.
-class Spark : public cocos2d::CCLayerColor {
+// Every particle lives in one fixed pool drawn by one node.
+class Sparks : public cocos2d::CCNode {
+    struct Particle { float x, y, vx, vy, life, size; };
+    std::array<Particle, 150> m_pool{};
+    size_t m_next = 0;
+    bool m_active = false;
+    cocos2d::CCDrawNode* m_draw = nullptr; // made by create() so the game sets it up
+
 public:
-    static Spark* create(cocos2d::ccColor3B c, float size) {
-        auto ret = new Spark();
-        ret->initWithColor({c.r, c.g, c.b, 255}, size, size);
-        ret->ignoreAnchorPointForPosition(false);
-        ret->setAnchorPoint({.5f, .5f});
+    static Sparks* create() {
+        auto ret = new Sparks();
+        ret->init();
         ret->autorelease();
-        ++liveParticles;
+        ret->m_draw = cocos2d::CCDrawNode::create();
+        ret->addChild(ret->m_draw);
+        ret->scheduleUpdate();
         return ret;
     }
-    ~Spark() { --liveParticles; }
+    ~Sparks() { if (activeSparks == this) activeSparks = nullptr; }
+
+    void emit(cocos2d::CCPoint at, int count, float spread, float size) {
+        for (int i = 0; i < count; ++i) {
+            float angle = 6.2832f * i / count + static_cast<float>(CCRANDOM_0_1());
+            float speed = spread * (1.f + static_cast<float>(CCRANDOM_0_1()) * 1.5f);
+            m_pool[m_next] = {at.x, at.y, std::cos(angle) * speed * 2.f, std::sin(angle) * speed * 2.f, .4f, size};
+            m_next = (m_next + 1) % m_pool.size();
+        }
+        m_active = true;
+    }
+
+    void update(float dt) override {
+        if (!m_active) return;
+        m_draw->clear();
+        m_active = false;
+        auto c = accent();
+        float drag = std::max(0.f, 1.f - 4.f * dt);
+        for (auto& p : m_pool) {
+            if (p.life <= 0.f) continue;
+            p.life -= dt;
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+            p.vx *= drag;
+            p.vy *= drag;
+            float t = std::max(0.f, p.life / .4f);
+            m_draw->drawDot({p.x, p.y}, p.size * .5f * t, {c.r / 255.f, c.g / 255.f, c.b / 255.f, t});
+            m_active = true;
+        }
+    }
 };
 
 inline void burst(cocos2d::CCNode* parent, cocos2d::CCPoint at, int count, float spread, float size) {
-    using namespace cocos2d;
-    for (int i = 0; i < count && liveParticles < 150; ++i) {
-        float angle = 6.2832f * i / count + CCRANDOM_0_1();
-        float dist = spread * (.4f + CCRANDOM_0_1() * .6f);
-        auto spark = Spark::create(accent(), size);
-        spark->setPosition(at);
-        spark->runAction(CCSequence::create(
-            CCSpawn::create(
-                CCEaseOut::create(CCMoveBy::create(.4f, {std::cos(angle) * dist, std::sin(angle) * dist}), 2.f),
-                CCFadeOut::create(.4f),
-                CCScaleTo::create(.4f, .2f),
-                nullptr
-            ),
-            CCRemoveSelf::create(),
-            nullptr
-        ));
-        parent->addChild(spark, 999);
+    if (!activeSparks || activeSparks->getParent() != parent) {
+        activeSparks = Sparks::create();
+        parent->addChild(activeSparks, 999);
     }
+    activeSparks->emit(at, count, spread, size);
 }
 
 inline void onClick(GJBaseGameLayer* layer, bool player1) {
@@ -71,7 +96,7 @@ class Hud : public cocos2d::CCNode {
     cocos2d::CCLabelBMFont* m_badge = nullptr;
     cocos2d::CCLabelBMFont* m_stats = nullptr;
     float m_time = 0.f;
-    int m_shownMode = -1, m_cps = -1, m_total = -1, m_count = -1;
+    int m_shownMode = -1, m_cps = -1, m_total = -1, m_count = -1, m_speed = -1;
 
 public:
     static Hud* create(std::function<int()> mode, std::function<int()> inputs) {
@@ -119,9 +144,12 @@ public:
         int cps = get("cps") ? static_cast<int>(clicks().size()) : -2;
         int total = get("total") ? totalClicks : -2;
         int count = get("inputs") ? m_inputs() : -2;
-        if (cps != m_cps || total != m_total || count != m_count) {
+        int speed = get("speed");
+        if (cps != m_cps || total != m_total || count != m_count || speed != m_speed) {
+            m_speed = speed;
             m_cps = cps; m_total = total; m_count = count;
             std::string text;
+            if (speed != 100) text += "SPEED " + std::to_string(speed) + "%\n";
             if (cps >= 0) text += "CPS " + std::to_string(cps) + "\n";
             if (total >= 0) text += "Clicks " + std::to_string(total) + "\n";
             if (count >= 0) text += "Inputs " + std::to_string(count) + "\n";

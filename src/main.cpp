@@ -25,13 +25,15 @@ struct Bot {
     bool inStep = false;
     bool injecting = false;
     bool resetting = false;
+    bool unsaved = false;
+    int slot = 1; // locked in when recording starts
 } bot;
 
 void notify(std::string const& text) {
     Notification::create(text)->show();
 }
 
-asp::fs::Path macroPath(GJGameLevel* level) {
+asp::fs::Path macroPath(GJGameLevel* level, int slot) {
     std::string key = std::to_string(level->m_levelID.value());
     if (level->m_levelID.value() <= 0) {
         key = "local-";
@@ -39,24 +41,53 @@ asp::fs::Path macroPath(GJGameLevel* level) {
             key += std::isalnum(static_cast<unsigned char>(c)) ? c : '_';
         }
     }
-    int slot = flux::get("slot");
     if (slot > 1) key += "-s" + std::to_string(slot);
     return Mod::get()->getSaveDir() / (key + ".flux");
 }
 
-void save(PlayLayer* pl) {
-    if (bot.macro.inputs.empty()) return notify("FLUX: nothing to save");
-    auto res = file::writeStringSafe(macroPath(pl->m_level), bot.macro.serialize());
-    notify(res.isOk() ? "FLUX: macro saved" : "FLUX: save FAILED");
+bool pending() {
+    return bot.unsaved && !bot.macro.inputs.empty();
 }
 
-bool load(PlayLayer* pl) {
-    auto res = file::readString(macroPath(pl->m_level));
-    if (res.isErr()) return false;
+bool occupied(PlayLayer* pl, int slot) {
+    return file::readString(macroPath(pl->m_level, slot)).isOk();
+}
+
+void writeSlot(PlayLayer* pl, int slot) {
+    auto res = file::writeStringSafe(macroPath(pl->m_level, slot), bot.macro.serialize());
+    if (res.isErr()) return notify("FLUX: save FAILED");
+    bot.unsaved = false;
+    notify("FLUX: saved to slot " + std::to_string(slot));
+}
+
+// Menu saves ask before replacing. Automatic saves use an empty slot instead.
+void save(PlayLayer* pl, bool canAsk) {
+    if (bot.macro.inputs.empty()) return notify("FLUX: nothing to save");
+    int slot = bot.mode == Mode::Recording ? bot.slot : flux::get("slot");
+    if (!occupied(pl, slot)) return writeSlot(pl, slot);
+    if (canAsk) {
+        createQuickPopup("FLUX", "Replace the macro in slot " + std::to_string(slot) + "?",
+            "Keep", "Replace", [slot](FLAlertLayer*, bool yes) {
+                if (auto current = PlayLayer::get(); current && yes) writeSlot(current, slot);
+            });
+        return;
+    }
+    for (int n = 1; n <= 10; ++n) {
+        if (!occupied(pl, n)) return writeSlot(pl, n);
+    }
+    notify("FLUX: all slots are full, not saved");
+}
+
+enum class Load { Ok, Empty, Damaged };
+
+Load load(PlayLayer* pl) {
+    auto res = file::readString(macroPath(pl->m_level, flux::get("slot")));
+    if (res.isErr()) return Load::Empty;
     auto macro = flux::Macro::parse(res.unwrap());
-    if (!macro || macro->inputs.empty()) return false;
+    if (!macro || macro->inputs.empty()) return Load::Damaged;
     bot.macro = std::move(*macro);
-    return true;
+    bot.unsaved = false;
+    return Load::Ok;
 }
 
 }
@@ -70,6 +101,7 @@ class $modify(GJBaseGameLayer) {
             if (bot.mode == Mode::Recording) {
                 uint32_t tick = bot.inStep ? bot.stepTick : m_gameState.m_currentProgress;
                 bot.macro.add({tick, button, isPlayer1, down});
+                bot.unsaved = true;
             }
         }
         GJBaseGameLayer::handleButton(down, button, isPlayer1);
@@ -120,12 +152,13 @@ class $modify(PlayLayer) {
     }
 
     void levelComplete() {
-        if (bot.mode == Mode::Recording && flux::get("autosave")) save(this);
+        if (bot.mode == Mode::Recording && flux::get("autosave")) save(this, false);
         bot.mode = Mode::Idle;
         PlayLayer::levelComplete();
     }
 
     void onQuit() {
+        if (pending()) save(this, false); // e.g. leaving from the end screen
         bot = {};
         PlayLayer::onQuit();
     }
