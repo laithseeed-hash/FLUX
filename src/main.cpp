@@ -3,10 +3,13 @@
 #include <Geode/modify/PauseLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
 #include <Geode/utils/file.hpp>
+#include <Geode/modify/CCScheduler.hpp>
 
 #include <filesystem>
 
 #include "Macro.hpp"
+#include "Settings.hpp"
+#include "Effects.hpp"
 
 using namespace geode::prelude;
 
@@ -28,7 +31,7 @@ void notify(std::string const& text) {
     Notification::create(text)->show();
 }
 
-asp::fs::Path macroPath(GJGameLevel* level) {
+std::filesystem::path macroPath(GJGameLevel* level) {
     std::string key = std::to_string(level->m_levelID.value());
     if (level->m_levelID.value() <= 0) {
         key = "local-";
@@ -36,6 +39,8 @@ asp::fs::Path macroPath(GJGameLevel* level) {
             key += std::isalnum(static_cast<unsigned char>(c)) ? c : '_';
         }
     }
+    int slot = flux::get("slot");
+    if (slot > 1) key += "-s" + std::to_string(slot);
     return Mod::get()->getSaveDir() / (key + ".flux");
 }
 
@@ -61,13 +66,14 @@ class $modify(GJBaseGameLayer) {
         bool ours = PlayLayer::get() && static_cast<GJBaseGameLayer*>(PlayLayer::get()) == this;
         if (ours && !bot.resetting) {
             // Ignore real taps during playback so they can't desync it.
-            if (bot.mode == Mode::Playing && !bot.injecting) return;
+            if (bot.mode == Mode::Playing && !bot.injecting && flux::get("block")) return;
             if (bot.mode == Mode::Recording) {
                 uint32_t tick = bot.inStep ? bot.stepTick : m_gameState.m_currentProgress;
                 bot.macro.add({tick, button, isPlayer1, down});
             }
         }
         GJBaseGameLayer::handleButton(down, button, isPlayer1);
+        if (ours && down && !bot.resetting) flux::onClick(this, isPlayer1);
     }
 
     void processCommands(float dt, bool isHalfTick, bool isLastTick) {
@@ -93,7 +99,13 @@ class $modify(GJBaseGameLayer) {
 class $modify(PlayLayer) {
     bool init(GJGameLevel* level, bool dontCreateObjects) {
         bot = {};
-        return PlayLayer::init(level, dontCreateObjects);
+        flux::clicks().clear();
+        flux::totalClicks = 0;
+        if (!PlayLayer::init(level, dontCreateObjects)) return false;
+        this->addChild(flux::Hud::create([] {
+            return bot.mode == Mode::Recording ? 1 : bot.mode == Mode::Playing ? 2 : 0;
+        }, [] { return static_cast<int>(bot.macro.inputs.size()); }), 1000);
+        return true;
     }
 
     void resetLevel() {
@@ -108,7 +120,7 @@ class $modify(PlayLayer) {
     }
 
     void levelComplete() {
-        if (bot.mode == Mode::Recording) save(this);
+        if (bot.mode == Mode::Recording && flux::get("autosave")) save(this);
         bot.mode = Mode::Idle;
         PlayLayer::levelComplete();
     }
@@ -119,85 +131,12 @@ class $modify(PlayLayer) {
     }
 };
 
-class FluxPopup : public Popup {
-protected:
-    PauseLayer* m_pause = nullptr;
+#include "Menu.inl"
 
-    bool init(PauseLayer* pause) {
-        if (!Popup::init(280.f, 150.f)) return false;
-        m_pause = pause;
-        this->setTitle("FLUX");
-        this->addButton("Record", 55.f, menu_selector(FluxPopup::onRecord));
-        this->addButton("Play", 140.f, menu_selector(FluxPopup::onPlay));
-        this->addButton("Stop", 225.f, menu_selector(FluxPopup::onStop));
-        return true;
-    }
-
-    void addButton(char const* text, float x, SEL_MenuHandler callback) {
-        auto button = CCMenuItemSpriteExtra::create(ButtonSprite::create(text), this, callback);
-        button->setPosition({x, 60.f});
-        m_buttonMenu->addChild(button);
-    }
-
-    // Close the menu, unpause and restart the level so ticks start from zero.
-    void begin(Mode mode) {
+class $modify(CCScheduler) {
+    void update(float dt) {
         auto pl = PlayLayer::get();
-        auto pause = m_pause;
-        this->onClose(nullptr);
-        pause->onResume(nullptr);
-        bot.mode = mode;
-        bot.next = 0;
-        pl->resetLevelFromStart();
-    }
-
-    void onRecord(CCObject*) {
-        if (!PlayLayer::get()) return;
-        bot.macro = {};
-        this->begin(Mode::Recording);
-    }
-
-    void onPlay(CCObject*) {
-        auto pl = PlayLayer::get();
-        if (!pl) return;
-        if (!load(pl)) return notify("FLUX: no saved macro for this level");
-        this->begin(Mode::Playing);
-    }
-
-    void onStop(CCObject*) {
-        auto pl = PlayLayer::get();
-        if (pl && bot.mode == Mode::Recording) save(pl);
-        bot.mode = Mode::Idle;
-        this->onClose(nullptr);
-    }
-
-public:
-    static FluxPopup* create(PauseLayer* pause) {
-        auto ret = new FluxPopup();
-        if (ret->init(pause)) {
-            ret->autorelease();
-            return ret;
-        }
-        delete ret;
-        return nullptr;
-    }
-};
-
-class $modify(FluxPauseLayer, PauseLayer) {
-    void customSetup() {
-        PauseLayer::customSetup();
-        if (!PlayLayer::get()) return;
-
-        auto button = CCMenuItemSpriteExtra::create(
-            ButtonSprite::create("FLUX"), this, menu_selector(FluxPauseLayer::onFlux)
-        );
-        auto menu = CCMenu::create();
-        menu->setID("flux-menu"_spr);
-        menu->setPosition({45.f, 30.f});
-        menu->addChild(button);
-        this->addChild(menu, 10);
-    }
-
-    void onFlux(CCObject*) {
-        FluxPopup::create(this)->show();
+        if (pl && !pl->m_isPaused) dt *= flux::get("speed") / 100.f;
+        CCScheduler::update(dt);
     }
 };
