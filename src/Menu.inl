@@ -36,6 +36,51 @@ constexpr ccColor3B OFF_COLOR{70, 74, 96};
 
 }
 
+namespace {
+
+// Recording and playback actions shared by the menu and the floating panel.
+void requestStart(Mode mode) {
+    auto pl = PlayLayer::get();
+    if (!pl) return notify("FLUX: open a level first");
+    if (pl->m_hasCompletedLevel) return notify("FLUX: restart the level first");
+    if (pending()) {
+        createQuickPopup("FLUX", "Discard the unsaved recording?", "Cancel", "Discard",
+            [mode](FLAlertLayer*, bool yes) {
+                if (!yes) return;
+                bot.unsaved = false;
+                requestStart(mode);
+            });
+        return;
+    }
+    if (mode == Mode::Recording) {
+        bot.macro = {};
+    } else {
+        auto result = load(pl);
+        if (result != Load::Ok) {
+            return notify(result == Load::Empty ? "FLUX: this slot is empty" : "FLUX: that macro file is damaged");
+        }
+    }
+    if (pl->getParent()) {
+        if (auto pause = pl->getParent()->getChildByType<PauseLayer>(0)) pause->onResume(nullptr);
+    }
+    bot.mode = mode;
+    bot.next = 0;
+    bot.slot = flux::get("slot");
+    if (Loader::get()->isModLoaded("syzzi.click_between_frames")) {
+        notify("FLUX: turn off Click Between Frames");
+    }
+    flux::totalClicks = 0;
+    pl->resetLevelFromStart();
+}
+
+void stopBot() {
+    auto pl = PlayLayer::get();
+    if (pl && bot.mode == Mode::Recording) save(pl, true);
+    bot.mode = Mode::Idle;
+}
+
+}
+
 class FluxMenu : public Popup {
 protected:
     struct Row {
@@ -45,7 +90,6 @@ protected:
         Slider* slider = nullptr;
         CCLabelBMFont* value = nullptr;
     };
-    Ref<PauseLayer> m_pause;
     int m_fluxTab = 0;
     int m_list = 0; // page within the current section or search
     std::string m_query;
@@ -63,9 +107,8 @@ protected:
     CCLayerColor* m_underline = nullptr;
     ccColor3B m_color{0, 0, 0};
 
-    bool init(PauseLayer* pause) {
+    bool setupMenu() {
         if (!Popup::init(440.f, 270.f)) return false;
-        m_pause = pause;
         m_bgSprite->setVisible(false);
         box(m_mainLayer, 446.f, 276.f, {0, 0, 0}, 110, {224.f, 131.f}, -4);
         m_border = box(m_mainLayer, 443.f, 273.f, {255, 255, 255}, 255, {220.f, 135.f}, -3);
@@ -202,6 +245,9 @@ protected:
         }
         if (!count) this->enter(text(m_mainLayer, "No settings found", .4f, {268.f, 150.f}));
 
+        if (m_query.empty() && m_fluxTab == 3) {
+            this->enter(this->pill("Reset pos", 76.f, 26.f, OFF_COLOR, {144.f, 34.f}, menu_selector(FluxMenu::onResetButton), 0));
+        }
         if (m_query.empty() && m_fluxTab == 0) {
             m_name = TextInput::create(180.f, "Name this macro");
             m_name->setCommonFilter(CommonFilter::Name);
@@ -316,62 +362,31 @@ protected:
     }
     void finish() { Popup::onClose(nullptr); }
 
-    // Asks first if `next` would throw away an unsaved recording.
-    bool blocked(void (FluxMenu::*next)(CCObject*)) {
-        if (!pending()) return false;
-        createQuickPopup("FLUX", "Discard the unsaved recording?", "Cancel", "Discard",
-            [self = Ref<FluxMenu>(this), next](FLAlertLayer*, bool yes) {
-                if (!yes) return;
-                bot.unsaved = false;
-                (self.data()->*next)(nullptr);
-            });
-        return true;
-    }
-
-    void begin(Mode mode) {
-        auto pl = PlayLayer::get();
-        Ref<PauseLayer> pause = m_pause;
+    void start(Mode mode) {
+        if (m_leaving) return;
+        if (!PlayLayer::get()) return notify("FLUX: open a level first");
         Popup::onClose(nullptr); // instant, so nothing covers gameplay
-        pause->onResume(nullptr);
-        bot.mode = mode;
-        bot.next = 0;
-        bot.slot = flux::get("slot");
-        if (Loader::get()->isModLoaded("syzzi.click_between_frames")) {
-            notify("FLUX: turn off Click Between Frames");
-        }
-        flux::totalClicks = 0;
-        pl->resetLevelFromStart();
+        requestStart(mode);
     }
-    void onRecord(CCObject*) {
-        if (m_leaving || !PlayLayer::get() || this->blocked(&FluxMenu::onRecord)) return;
-        bot.macro = {};
-        this->begin(Mode::Recording);
-    }
-    void onPlay(CCObject*) {
-        auto pl = PlayLayer::get();
-        if (m_leaving || !pl || this->blocked(&FluxMenu::onPlay)) return;
-        auto result = load(pl);
-        if (result != Load::Ok) {
-            return notify(result == Load::Empty ? "FLUX: this slot is empty" : "FLUX: that macro file is damaged");
-        }
-        this->begin(Mode::Playing);
-    }
+    void onRecord(CCObject*) { this->start(Mode::Recording); }
+    void onPlay(CCObject*) { this->start(Mode::Playing); }
     void onSave(CCObject*) {
         if (auto pl = PlayLayer::get()) save(pl, true);
     }
     void onStop(CCObject*) {
         if (m_leaving) return;
-        auto pl = PlayLayer::get();
-        bool recording = bot.mode == Mode::Recording;
         Popup::onClose(nullptr);
-        if (pl && recording) save(pl, true);
-        bot.mode = Mode::Idle;
+        stopBot();
+    }
+    void onResetButton(CCObject*) {
+        Mod::get()->setSavedValue<int>("fab-x", -1);
+        notify("FLUX: button position reset");
     }
 
 public:
-    static FluxMenu* create(PauseLayer* pause) {
+    static FluxMenu* create() {
         auto ret = new FluxMenu();
-        if (ret->init(pause)) {
+        if (ret->setupMenu()) {
             ret->autorelease();
             ret->m_noElasticity = true;
             return ret;
@@ -382,91 +397,173 @@ public:
 };
 
 class FloatingButton : public CCLayer {
-    PauseLayer* m_pause = nullptr;
     CCNode* m_root = nullptr;
-    CCDrawNode* m_halo = nullptr;
     CCDrawNode* m_body = nullptr;
-    CCDrawNode* m_icon = nullptr;
+    std::vector<CCNode*> m_items; // quick panel: status label first, then 4 buttons
+    CCScene* m_scene = nullptr;
     CCPoint m_start, m_grab, m_target;
     ccColor3B m_color{0, 0, 0};
-    int m_mode = -1;
+    int m_mode = -1, m_alpha = -1, m_item = -1;
     bool m_moved = false, m_pressed = false;
-    float m_scale = 0.f, m_time = 0.f;
+    float m_scale = .1f;
 
-    void paint(ccColor3B c, int mode) {
+    void paint(ccColor3B c, int mode, float a) {
         ccColor3B state = mode == 1 ? ccColor3B{255, 60, 80} : c;
-        m_halo->clear();
-        m_halo->drawDot({0.f, 0.f}, 27.f, rgba(state, .22f));
         m_body->clear();
-        m_body->drawDot({0.f, 0.f}, 23.f, rgba(state));
-        m_body->drawDot({0.f, 0.f}, 20.f, {.07f, .08f, .13f, 1.f});
-        m_body->drawDot({-5.f, 7.f}, 8.f, {1.f, 1.f, 1.f, .08f});
-        m_icon->clear();
-        auto fill = rgba(state);
+        m_body->drawDot({2.f, -3.f}, 24.f, {0.f, 0.f, 0.f, .35f * a});
+        m_body->drawDot({0.f, 0.f}, 23.f, rgba(state, a));
+        m_body->drawDot({0.f, 0.f}, 20.f, {.07f, .08f, .13f, a});
+        auto fill = rgba(state, a);
         if (mode == 1) {
-            m_icon->drawDot({0.f, 0.f}, 8.f, fill);
+            m_body->drawDot({0.f, 0.f}, 8.f, fill);
         } else if (mode == 2) {
             CCPoint v[] = {{-5.f, -9.f}, {10.f, 0.f}, {-5.f, 9.f}};
-            m_icon->drawPolygon(v, 3, fill, 0.f, fill);
+            m_body->drawPolygon(v, 3, fill, 0.f, fill);
         } else {
             CCPoint v[] = {{0.f, -11.f}, {9.f, 0.f}, {0.f, 11.f}, {-9.f, 0.f}};
-            m_icon->drawPolygon(v, 4, fill, 0.f, fill);
+            m_body->drawPolygon(v, 4, fill, 0.f, fill);
         }
     }
 
-    CCPoint clamped(CCPoint p) {
+    static CCPoint clamped(CCPoint p) {
         auto size = CCDirector::sharedDirector()->getWinSize();
-        return {std::clamp(p.x, 28.f, size.width - 28.f), std::clamp(p.y, 28.f, size.height - 28.f)};
+        return {std::clamp(p.x, 26.f, size.width - 26.f), std::clamp(p.y, 26.f, size.height - 26.f)};
     }
 
-    void setup(PauseLayer* pause) {
-        m_pause = pause;
+    static CCPoint savedPosition() {
+        auto size = CCDirector::sharedDirector()->getWinSize();
+        int x = Mod::get()->getSavedValue<int>("fab-x", -1);
+        // Default: left side, above the platformer controls.
+        if (x < 0) return {28.f, size.height * .62f};
+        return clamped({static_cast<float>(x), static_cast<float>(Mod::get()->getSavedValue<int>("fab-y", 200))});
+    }
+
+    bool shouldShow() {
+        if (menuOpen || !Mod::get()->getSettingValue<bool>("show-button")) return false;
+        if (auto pl = PlayLayer::get()) {
+            // The pause screen always shows it, so the menu stays reachable.
+            return pl->m_isPaused || flux::get("fab_game");
+        }
+        return flux::get("fab_menu");
+    }
+
+    void closePanel() {
+        for (auto node : m_items) {
+            node->stopAllActions();
+            node->runAction(CCSequence::create(CCScaleTo::create(.1f, 0.f), CCRemoveSelf::create(), nullptr));
+        }
+        m_items.clear();
+    }
+
+    void openPanel() {
+        this->closePanel();
+        // Pause first, so choosing an action never costs an attempt.
+        if (auto pl = PlayLayer::get(); pl && !pl->m_isPaused && !pl->m_hasCompletedLevel) {
+            pl->pauseGame(false);
+        }
+        auto size = CCDirector::sharedDirector()->getWinSize();
+        auto from = m_root->getPosition();
+        float x = from.x + (from.x < size.width / 2 ? 64.f : -64.f);
+        float y = std::clamp(from.y, 74.f, size.height - 86.f);
+        auto add = [&](CCNode* node, float offset) {
+            this->addChild(node, 1);
+            m_items.push_back(node);
+            CCPoint home{x, y + offset};
+            if (!flux::get("anim")) return node->setPosition(home);
+            node->setPosition(from);
+            node->setScale(.2f);
+            node->runAction(CCEaseBackOut::create(CCMoveTo::create(.18f, home)));
+            node->runAction(CCScaleTo::create(.14f, 1.f));
+        };
+
+        std::string status = "Ready";
+        if (bot.mode == Mode::Recording) status = "REC: " + std::to_string(bot.macro.inputs.size()) + " inputs";
+        if (bot.mode == Mode::Playing) {
+            status = "PLAY " + std::to_string(bot.next) + " / " + std::to_string(bot.macro.inputs.size());
+        }
+        auto label = CCLabelBMFont::create(status.c_str(), "bigFont.fnt");
+        label->limitLabelWidth(90.f, .35f, .15f);
+        auto holder = CCNode::create();
+        holder->addChild(label);
+        add(holder, 66.f);
+
+        char const* names[] = {"Record", "Play", "Stop", "Menu"};
+        ccColor3B colors[] = {{200, 55, 75}, {40, 150, 95}, OFF_COLOR, {55, 100, 190}};
+        for (int i = 0; i < 4; ++i) {
+            auto node = CCNode::create();
+            box(node, 70.f, 28.f, colors[i], 240, {0.f, 0.f});
+            text(node, names[i], .35f, {0.f, 1.f});
+            add(node, 38.f - i * 32.f);
+        }
+    }
+
+    // Which panel button is under the finger, or -1.
+    int itemAt(CCPoint p) {
+        for (int i = 1; i < static_cast<int>(m_items.size()); ++i) {
+            auto at = m_items[i]->getPosition();
+            if (std::abs(p.x - at.x) <= 35.f && std::abs(p.y - at.y) <= 15.f) return i - 1;
+        }
+        return -1;
+    }
+
+    void act(int item) {
+        this->closePanel();
+        if (item == 0) requestStart(Mode::Recording);
+        if (item == 1) requestStart(Mode::Playing);
+        if (item == 2) stopBot();
+        if (item == 3) FluxMenu::create()->show();
+    }
+
+    void setup() {
         m_root = CCNode::create();
         this->addChild(m_root);
-        auto shadow = CCDrawNode::create();
-        shadow->drawDot({2.f, -4.f}, 24.f, {0.f, 0.f, 0.f, .4f});
-        m_halo = CCDrawNode::create();
         m_body = CCDrawNode::create();
-        m_icon = CCDrawNode::create();
-        for (auto node : {shadow, m_halo, m_body, m_icon}) m_root->addChild(node);
-        m_target = this->clamped({
-            static_cast<float>(Mod::get()->getSavedValue<int>("float-x", 45)),
-            static_cast<float>(Mod::get()->getSavedValue<int>("float-y", 45))
-        });
+        m_root->addChild(m_body);
+        m_target = savedPosition();
         m_root->setPosition(m_target);
-        m_root->setScale(0.f);
         this->setTouchEnabled(true);
         this->scheduleUpdate();
     }
 
 public:
-    static FloatingButton* create(PauseLayer* pause) {
+    static FloatingButton* create() {
         auto ret = new FloatingButton();
         ret->init();
         ret->autorelease();
-        ret->setup(pause);
+        ret->setup();
         return ret;
     }
 
     void update(float dt) override {
-        m_time += dt;
-        float ease = 1.f - std::exp(-22.f * dt); // frame-rate independent smoothing
-        int mode = static_cast<int>(bot.mode);
-        auto c = flux::accent();
-        if (mode != m_mode || differs(c, m_color)) {
-            if (mode != m_mode) {
-                m_icon->stopAllActions();
-                m_icon->setScale(.3f);
-                m_icon->runAction(CCEaseBackOut::create(CCScaleTo::create(.25f, 1.f)));
-            }
-            m_mode = mode;
-            m_color = c;
-            this->paint(c, mode);
+        this->setVisible(this->shouldShow());
+        auto scene = CCDirector::sharedDirector()->getRunningScene();
+        auto pl = PlayLayer::get();
+        if (scene != m_scene || !this->isVisible() || (pl && !pl->m_isPaused && !pl->m_hasCompletedLevel)) {
+            m_scene = scene;
+            if (!m_items.empty()) this->closePanel();
         }
+        if (!this->isVisible()) {
+            m_pressed = false;
+            return;
+        }
+        int mode = static_cast<int>(bot.mode);
+        int alpha = flux::get("fab_alpha");
+        auto c = flux::accent();
+        if (mode != m_mode || alpha != m_alpha || differs(c, m_color)) {
+            m_mode = mode;
+            m_alpha = alpha;
+            m_color = c;
+            this->paint(c, mode, alpha / 100.f);
+        }
+        if (!m_pressed) {
+            // "Reset pos" and screen rotation are picked up here.
+            if (Mod::get()->getSavedValue<int>("fab-x", -1) < 0) m_target = savedPosition();
+            m_target = clamped(m_target);
+        }
+        float ease = 1.f - std::exp(-22.f * std::min(dt, .1f));
         float goal = flux::get("floatsize") / 100.f * (m_pressed ? .86f : 1.f);
         m_scale += (goal - m_scale) * ease;
         m_root->setScale(m_scale);
-        m_halo->setScale(mode == 0 ? 1.f : 1.f + .08f * std::sin(m_time * 5.f));
         auto pos = m_root->getPosition();
         m_root->setPosition({pos.x + (m_target.x - pos.x) * ease, pos.y + (m_target.y - pos.y) * ease});
     }
@@ -476,8 +573,14 @@ public:
     }
 
     bool ccTouchBegan(CCTouch* touch, CCEvent*) override {
+        if (!this->isVisible() || menuOpen || m_pressed) return false;
         auto local = this->convertTouchToNodeSpace(touch);
-        if (menuOpen || m_pressed || ccpDistance(local, m_root->getPosition()) > 28.f * m_scale) return false;
+        m_item = this->itemAt(local);
+        if (m_item >= 0) return true;
+        if (ccpDistance(local, m_root->getPosition()) > 26.f * m_scale) {
+            this->closePanel();
+            return false;
+        }
         m_start = local;
         m_grab = CCPoint{m_root->getPositionX() - local.x, m_root->getPositionY() - local.y};
         m_target = m_root->getPosition();
@@ -487,22 +590,38 @@ public:
     }
 
     void ccTouchMoved(CCTouch* touch, CCEvent*) override {
+        if (!m_pressed || flux::get("fab_lock")) return;
         auto local = this->convertTouchToNodeSpace(touch);
-        if (ccpDistance(m_start, local) > 8.f) m_moved = true;
-        if (m_moved) m_target = this->clamped({local.x + m_grab.x, local.y + m_grab.y});
+        if (!m_moved && ccpDistance(m_start, local) > 8.f) {
+            m_moved = true;
+            this->closePanel();
+        }
+        if (m_moved) m_target = clamped({local.x + m_grab.x, local.y + m_grab.y});
     }
 
-    void ccTouchEnded(CCTouch*, CCEvent*) override {
+    void ccTouchEnded(CCTouch* touch, CCEvent*) override {
+        if (m_item >= 0) {
+            if (this->itemAt(this->convertTouchToNodeSpace(touch)) == m_item) this->act(m_item);
+            m_item = -1;
+            return;
+        }
+        if (!m_pressed) return;
         m_pressed = false;
-        if (!m_moved) return FluxMenu::create(m_pause)->show();
+        if (!m_moved) {
+            if (m_items.empty()) return this->openPanel();
+            return this->closePanel();
+        }
         // Glide to the nearest side so the button stays out of the way.
         float width = CCDirector::sharedDirector()->getWinSize().width;
         m_target.x = m_target.x < width / 2 ? 28.f : width - 28.f;
-        Mod::get()->setSavedValue<int>("float-x", static_cast<int>(m_target.x));
-        Mod::get()->setSavedValue<int>("float-y", static_cast<int>(m_target.y));
+        Mod::get()->setSavedValue<int>("fab-x", static_cast<int>(m_target.x));
+        Mod::get()->setSavedValue<int>("fab-y", static_cast<int>(m_target.y));
     }
 
-    void ccTouchCancelled(CCTouch*, CCEvent*) override { m_pressed = false; }
+    void ccTouchCancelled(CCTouch*, CCEvent*) override {
+        m_pressed = false;
+        m_item = -1;
+    }
 };
 
 class $modify(PauseLayer) {
@@ -515,9 +634,17 @@ class $modify(PauseLayer) {
                 self->onQuit(nullptr);
             });
     }
+};
 
-    void customSetup() {
-        PauseLayer::customSetup();
-        if (PlayLayer::get()) this->addChild(FloatingButton::create(this), 10);
+class $modify(MenuLayer) {
+    bool init() {
+        if (!MenuLayer::init()) return false;
+        auto overlay = OverlayManager::get();
+        if (!overlay->getChildByID("button"_spr)) {
+            auto button = FloatingButton::create();
+            button->setID("button"_spr);
+            overlay->addChild(button);
+        }
+        return true;
     }
 };

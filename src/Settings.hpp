@@ -35,6 +35,10 @@ inline constexpr Setting SETTINGS[] = {
     {3, "floatsize", "Floating button size %", 100, 60, 160, 10, "Size of the floating button"},
     {3, "anim", "Menu animations", 1, 0, 1, 1, "Menu slides and pop-ins"},
     {3, "uiscale", "Menu size %", 100, 80, 115, 5, "Applies when the menu reopens"},
+    {3, "fab_game", "Button in levels", 1, 0, 1, 1, "Always shown on the pause screen"},
+    {3, "fab_menu", "Button in menus", 1, 0, 1, 1, "Main menu, level pages and editor"},
+    {3, "fab_alpha", "Button opacity %", 90, 30, 100, 10, "How solid the button is"},
+    {3, "fab_lock", "Lock button", 0, 0, 1, 1, "Stops accidental dragging"},
     {4, "sound", "Click sound", 0, 0, 1, 1, "Plays a sound on each tap"},
     {4, "volume", "Click volume %", 50, 10, 100, 10, "How loud the click is"},
 };
