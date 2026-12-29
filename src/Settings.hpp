@@ -1,5 +1,6 @@
 #pragma once
 #include <Geode/Geode.hpp>
+#include <array>
 
 namespace flux {
 
@@ -36,19 +37,29 @@ inline constexpr Setting SETTINGS[] = {
     {4, "volume", "Click volume %", 50, 10, 100, 10},
 };
 
-inline int get(std::string_view key) {
-    for (auto const& s : SETTINGS) {
-        if (key == s.key) {
-            return std::clamp(geode::Mod::get()->getSavedValue<int>(s.key, s.def), s.min, s.max);
+// Cached so per-frame code never touches the save file's JSON.
+inline auto& values() {
+    static auto cache = [] {
+        std::array<int, std::size(SETTINGS)> out{};
+        for (size_t i = 0; i < out.size(); ++i) {
+            auto const& s = SETTINGS[i];
+            out[i] = std::clamp(geode::Mod::get()->getSavedValue<int>(s.key, s.def), s.min, s.max);
         }
+        return out;
+    }();
+    return cache;
+}
+
+inline int get(std::string_view key) {
+    for (size_t i = 0; i < std::size(SETTINGS); ++i) {
+        if (key == SETTINGS[i].key) return values()[i];
     }
     return 0;
 }
 
 inline void set(Setting const& s, int value) {
-    // Wrap around so every value is reachable from either button.
-    if (value > s.max) value = s.min;
-    if (value < s.min) value = s.max;
+    value = std::clamp(value, s.min, s.max);
+    values()[&s - SETTINGS] = value;
     geode::Mod::get()->setSavedValue<int>(s.key, value);
 }
 

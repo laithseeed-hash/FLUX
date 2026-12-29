@@ -71,6 +71,7 @@ class Hud : public cocos2d::CCNode {
     cocos2d::CCLabelBMFont* m_badge = nullptr;
     cocos2d::CCLabelBMFont* m_stats = nullptr;
     float m_time = 0.f;
+    int m_shownMode = -1, m_cps = -1, m_total = -1, m_count = -1;
 
 public:
     static Hud* create(std::function<int()> mode, std::function<int()> inputs) {
@@ -102,17 +103,30 @@ public:
         int mode = m_mode();
         float alpha = get("opacity") * 2.55f;
 
-        m_badge->setString(mode == 1 ? "REC" : mode == 2 ? "PLAY" : "");
+        if (mode != m_shownMode) m_badge->setString(mode == 1 ? "REC" : mode == 2 ? "PLAY" : "");
         m_badge->setVisible(get("badge"));
         m_badge->setColor(mode == 1 ? cocos2d::ccColor3B{255, 60, 60} : accent());
         float wave = get("pulse") ? .7f + .3f * std::sin(m_time * 5.f) : 1.f;
         m_badge->setOpacity(static_cast<GLubyte>(alpha * wave));
 
-        std::string text;
-        if (get("cps")) text += "CPS " + std::to_string(clicks().size()) + "\n";
-        if (get("total")) text += "Clicks " + std::to_string(totalClicks) + "\n";
-        if (get("inputs")) text += "Inputs " + std::to_string(m_inputs()) + "\n";
-        m_stats->setString(text.c_str());
+        if (mode != m_shownMode) {
+            m_shownMode = mode;
+            m_badge->stopAllActions();
+            m_badge->setScale(.2f);
+            m_badge->runAction(cocos2d::CCEaseBackOut::create(cocos2d::CCScaleTo::create(.25f, .45f)));
+        }
+        // Rebuild the text only when a shown number changes (-2 means hidden).
+        int cps = get("cps") ? static_cast<int>(clicks().size()) : -2;
+        int total = get("total") ? totalClicks : -2;
+        int count = get("inputs") ? m_inputs() : -2;
+        if (cps != m_cps || total != m_total || count != m_count) {
+            m_cps = cps; m_total = total; m_count = count;
+            std::string text;
+            if (cps >= 0) text += "CPS " + std::to_string(cps) + "\n";
+            if (total >= 0) text += "Clicks " + std::to_string(total) + "\n";
+            if (count >= 0) text += "Inputs " + std::to_string(count) + "\n";
+            m_stats->setString(text.c_str());
+        }
         m_stats->setColor(accent());
         m_stats->setOpacity(static_cast<GLubyte>(alpha));
     }

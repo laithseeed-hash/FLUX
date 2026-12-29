@@ -1,110 +1,216 @@
-// Included by main.cpp: the tabbed menu and the draggable floating button.
-namespace { bool menuOpen = false; }
+// Included by main.cpp: the FLUX menu and the floating button.
+namespace {
+
+bool menuOpen = false;
+using Box = cocos2d::extension::CCScale9Sprite;
+
+Box* box(CCNode* parent, float w, float h, ccColor3B color, GLubyte opacity, CCPoint pos, int z = 0) {
+    float s = std::min(.25f, h / 80.f); // keeps the rounded corners undistorted
+    auto node = Box::create("square02b_001.png");
+    node->setContentSize({w / s, h / s});
+    node->setScale(s);
+    node->setColor(color);
+    node->setOpacity(opacity);
+    node->setPosition(pos);
+    parent->addChild(node, z);
+    return node;
+}
+
+CCLabelBMFont* text(CCNode* parent, char const* str, float scale, CCPoint pos, int z = 1) {
+    auto node = CCLabelBMFont::create(str, "bigFont.fnt");
+    node->setScale(scale);
+    node->setPosition(pos);
+    parent->addChild(node, z);
+    return node;
+}
+
+ccColor4F rgba(ccColor3B c, float a = 1.f) {
+    return {c.r / 255.f, c.g / 255.f, c.b / 255.f, a};
+}
+
+bool differs(ccColor3B a, ccColor3B b) {
+    return a.r != b.r || a.g != b.g || a.b != b.b;
+}
+
+constexpr ccColor3B OFF_COLOR{70, 74, 96};
+
+}
 
 class FluxMenu : public Popup {
 protected:
+    struct Row {
+        int setting;
+        Box* track = nullptr;
+        CCDrawNode* knob = nullptr;
+        Slider* slider = nullptr;
+        CCLabelBMFont* value = nullptr;
+    };
     Ref<PauseLayer> m_pause;
-    int m_tab = 0;
+    int m_fluxTab = 0;
+    bool m_leaving = false;
     std::vector<CCNode*> m_page;
-    cocos2d::extension::CCScale9Sprite* m_panel = nullptr;
+    std::vector<Row> m_rows;
+    Box* m_border = nullptr;
+    CCLabelBMFont* m_logo = nullptr;
+    CCLayerColor* m_underline = nullptr;
+    ccColor3B m_color{0, 0, 0};
 
     bool init(PauseLayer* pause) {
-        if (!Popup::init(400.f, 260.f)) return false;
+        if (!Popup::init(400.f, 250.f)) return false;
         m_pause = pause;
         m_bgSprite->setVisible(false);
-        m_panel = cocos2d::extension::CCScale9Sprite::create("square02b_001.png");
-        m_panel->setContentSize({400.f, 260.f});
-        m_panel->setPosition({200.f, 130.f});
-        m_mainLayer->addChild(m_panel, -1);
-        this->setTitle("FLUX", "bigFont.fnt", .8f);
+        box(m_mainLayer, 406.f, 256.f, {0, 0, 0}, 110, {204.f, 121.f}, -3);
+        m_border = box(m_mainLayer, 403.f, 253.f, {255, 255, 255}, 255, {200.f, 125.f}, -2);
+        box(m_mainLayer, 399.f, 249.f, {17, 19, 32}, 255, {200.f, 125.f}, -1);
+        m_logo = text(m_mainLayer, "FLUX", .8f, {200.f, 230.f});
+        text(m_mainLayer, "MACRO ENGINE", .2f, {200.f, 214.f})->setOpacity(130);
+
+        char const* tabs[] = {"Macro", "Effects", "HUD", "Menu", "Sound"};
+        for (int i = 0; i < 5; ++i) {
+            this->pill(tabs[i], 68.f, 20.f, {40, 43, 66}, {48.f + i * 76.f, 196.f}, menu_selector(FluxMenu::onTab), i);
+        }
+        m_underline = CCLayerColor::create({255, 255, 255, 255}, 44.f, 2.f);
+        m_underline->setPosition({26.f, 182.f});
+        m_mainLayer->addChild(m_underline, 2);
+
         menuOpen = true;
-        this->refresh();
+        this->build();
         this->scheduleUpdate();
+        this->update(0.f);
         if (flux::get("anim")) {
-            m_mainLayer->setScale(.6f);
-            m_mainLayer->runAction(CCEaseBackOut::create(CCScaleTo::create(.3f, 1.f)));
+            m_mainLayer->setScale(.8f);
+            m_mainLayer->runAction(CCEaseBackOut::create(CCScaleTo::create(.25f, 1.f)));
         }
         return true;
     }
 
     ~FluxMenu() { menuOpen = false; }
 
-    void update(float) override {
-        auto c = flux::accent();
-        m_panel->setColor({static_cast<GLubyte>(c.r / 7), static_cast<GLubyte>(c.g / 7), static_cast<GLubyte>(c.b / 7 + 12)});
-        m_title->setColor(c);
-    }
-
-    void button(char const* text, CCPoint pos, float scale, SEL_MenuHandler callback, int tag, bool lit = false) {
-        auto sprite = ButtonSprite::create(text, "bigFont.fnt", lit ? "GJ_button_02.png" : "GJ_button_04.png", .8f);
-        sprite->setScale(scale);
-        auto item = CCMenuItemSpriteExtra::create(sprite, this, callback);
+    CCMenuItemSpriteExtra* pill(char const* str, float w, float h, ccColor3B color, CCPoint pos, SEL_MenuHandler cb, int tag) {
+        auto node = CCNode::create();
+        node->setContentSize({w, h});
+        box(node, w, h, color, 255, {w / 2, h / 2});
+        text(node, str, .35f, {w / 2, h / 2 + 1.f});
+        auto item = CCMenuItemSpriteExtra::create(node, this, cb);
         item->setPosition(pos);
         item->setTag(tag);
         m_buttonMenu->addChild(item);
-        m_page.push_back(item);
+        return item;
     }
 
-    void label(std::string const& text, CCPoint pos, float scale, bool left) {
-        auto node = CCLabelBMFont::create(text.c_str(), "bigFont.fnt");
-        node->setScale(scale);
-        if (left) node->setAnchorPoint({0.f, .5f});
-        node->setPosition(pos);
-        m_mainLayer->addChild(node);
+    // Adds a node to the current page and slides it in.
+    void enter(CCNode* node) {
         m_page.push_back(node);
+        if (!flux::get("anim")) return;
+        auto home = node->getPosition();
+        node->setPosition({home.x + 18.f, home.y});
+        node->runAction(CCEaseSineOut::create(CCMoveTo::create(.18f, home)));
     }
 
-    void refresh() {
+    void build() {
         for (auto node : m_page) node->removeFromParent();
         m_page.clear();
-        char const* tabs[] = {"Macro", "Effects", "HUD", "Menu", "Sound"};
-        for (int i = 0; i < 5; ++i) {
-            this->button(tabs[i], {48.f + i * 76.f, 208.f}, .55f, menu_selector(FluxMenu::onTab), i, i == m_tab);
-        }
-        float y = 176.f;
-        int index = 0;
-        for (auto const& s : flux::SETTINGS) {
-            int i = index++;
-            if (s.tab != m_tab) continue;
-            int value = flux::get(s.key);
-            this->label(s.name, {24.f, y}, .35f, true);
+        m_rows.clear();
+        float y = 166.f;
+        for (int i = 0; i < static_cast<int>(std::size(flux::SETTINGS)); ++i) {
+            auto const& s = flux::SETTINGS[i];
+            if (s.tab != m_fluxTab) continue;
+            this->enter(box(m_mainLayer, 372.f, 22.f, {255, 255, 255}, 14, {200.f, y}));
+            auto name = text(m_mainLayer, s.name, .32f, {24.f, y});
+            name->setAnchorPoint({0.f, .5f});
+            this->enter(name);
+            Row row{i};
             if (s.max == 1) {
-                this->button(value ? "ON" : "OFF", {340.f, y}, .5f, menu_selector(FluxMenu::onPlus), i, value);
+                auto node = CCNode::create();
+                node->setContentSize({36.f, 18.f});
+                row.track = box(node, 36.f, 18.f, OFF_COLOR, 255, {18.f, 9.f});
+                row.knob = CCDrawNode::create();
+                row.knob->drawDot({0.f, 0.f}, 7.f, {1.f, 1.f, 1.f, 1.f});
+                row.knob->setPosition({flux::get(s.key) ? 27.f : 9.f, 9.f});
+                node->addChild(row.knob, 1);
+                auto item = CCMenuItemSpriteExtra::create(node, this, menu_selector(FluxMenu::onToggle));
+                item->setPosition({358.f, y});
+                item->setTag(static_cast<int>(m_rows.size()));
+                m_buttonMenu->addChild(item);
+                this->enter(item);
             } else {
-                this->button("-", {295.f, y}, .5f, menu_selector(FluxMenu::onMinus), i);
-                this->label(std::to_string(value), {335.f, y}, .4f, false);
-                this->button("+", {375.f, y}, .5f, menu_selector(FluxMenu::onPlus), i);
+                row.slider = Slider::create(this, menu_selector(FluxMenu::onSlider), .5f);
+                row.slider->setValue(static_cast<float>(flux::get(s.key) - s.min) / (s.max - s.min));
+                row.slider->setPosition({280.f, y});
+                m_mainLayer->addChild(row.slider, 1);
+                this->enter(row.slider);
+                row.value = text(m_mainLayer, std::to_string(flux::get(s.key)).c_str(), .3f, {360.f, y});
+                this->enter(row.value);
             }
-            y -= 23.f;
+            m_rows.push_back(row);
+            y -= 24.f;
         }
-        if (m_tab == 0) {
-            this->button("Record", {75.f, 45.f}, .7f, menu_selector(FluxMenu::onRecord), 0);
-            this->button("Play", {160.f, 45.f}, .7f, menu_selector(FluxMenu::onPlay), 0);
-            this->button("Stop", {240.f, 45.f}, .7f, menu_selector(FluxMenu::onStop), 0);
-            this->button("Save", {325.f, 45.f}, .7f, menu_selector(FluxMenu::onSave), 0);
+        if (m_fluxTab == 0) {
+            this->enter(this->pill("Record", 82.f, 28.f, {200, 55, 75}, {64.f, 34.f}, menu_selector(FluxMenu::onRecord), 0));
+            this->enter(this->pill("Play", 82.f, 28.f, {40, 150, 95}, {155.f, 34.f}, menu_selector(FluxMenu::onPlay), 0));
+            this->enter(this->pill("Stop", 82.f, 28.f, OFF_COLOR, {246.f, 34.f}, menu_selector(FluxMenu::onStop), 0));
+            this->enter(this->pill("Save", 82.f, 28.f, {55, 100, 190}, {337.f, 34.f}, menu_selector(FluxMenu::onSave), 0));
+        }
+        m_color = {0, 0, 0}; // forces a recolor
+    }
+
+    void update(float) override {
+        auto c = flux::accent();
+        if (!differs(c, m_color)) return;
+        m_color = c;
+        m_border->setColor(c);
+        m_logo->setColor(c);
+        m_underline->setColor(c);
+        for (auto const& row : m_rows) {
+            if (row.track) row.track->setColor(flux::get(flux::SETTINGS[row.setting].key) ? c : OFF_COLOR);
         }
     }
 
-    // Rebuild on the next frame so a button is never deleted inside its own tap.
-    void later() {
-        queueInMainThread([self = Ref<FluxMenu>(this)] { self->refresh(); });
-    }
-    void change(CCObject* sender, int direction) {
-        auto const& s = flux::SETTINGS[sender->getTag()];
-        flux::set(s, flux::get(s.key) + direction * s.step);
-        this->later();
-    }
-    void onPlus(CCObject* sender) { this->change(sender, 1); }
-    void onMinus(CCObject* sender) { this->change(sender, -1); }
     void onTab(CCObject* sender) {
-        m_tab = sender->getTag();
-        this->later();
+        if (m_leaving || sender->getTag() == m_fluxTab) return;
+        m_fluxTab = sender->getTag();
+        m_underline->stopAllActions();
+        m_underline->runAction(CCEaseSineOut::create(CCMoveTo::create(.18f, {26.f + m_fluxTab * 76.f, 182.f})));
+        this->build();
     }
+
+    void onToggle(CCObject* sender) {
+        auto const& row = m_rows[sender->getTag()];
+        auto const& s = flux::SETTINGS[row.setting];
+        int value = !flux::get(s.key);
+        flux::set(s, value);
+        row.knob->stopAllActions();
+        row.knob->runAction(CCEaseSineOut::create(CCMoveTo::create(.15f, {value ? 27.f : 9.f, 9.f})));
+        m_color = {0, 0, 0};
+    }
+
+    void onSlider(CCObject* sender) {
+        for (auto const& row : m_rows) {
+            if (!row.slider || static_cast<CCObject*>(row.slider->getThumb()) != sender) continue;
+            auto const& s = flux::SETTINGS[row.setting];
+            int steps = static_cast<int>(std::lround(row.slider->getValue() * (s.max - s.min) / s.step));
+            flux::set(s, s.min + steps * s.step);
+            row.value->setString(std::to_string(flux::get(s.key)).c_str());
+        }
+    }
+
+    void onClose(CCObject* sender) override {
+        if (m_leaving) return;
+        if (!flux::get("anim")) return Popup::onClose(sender);
+        m_leaving = true;
+        m_mainLayer->stopAllActions();
+        m_mainLayer->runAction(CCSequence::create(
+            CCEaseBackIn::create(CCScaleTo::create(.18f, .7f)),
+            CCCallFunc::create(this, callfunc_selector(FluxMenu::finish)),
+            nullptr
+        ));
+    }
+    void finish() { Popup::onClose(nullptr); }
 
     void begin(Mode mode) {
         auto pl = PlayLayer::get();
         Ref<PauseLayer> pause = m_pause;
-        this->onClose(nullptr);
+        Popup::onClose(nullptr); // instant, so nothing covers gameplay
         pause->onResume(nullptr);
         bot.mode = mode;
         bot.next = 0;
@@ -112,13 +218,13 @@ protected:
         pl->resetLevelFromStart();
     }
     void onRecord(CCObject*) {
-        if (!PlayLayer::get()) return;
+        if (m_leaving || !PlayLayer::get()) return;
         bot.macro = {};
         this->begin(Mode::Recording);
     }
     void onPlay(CCObject*) {
         auto pl = PlayLayer::get();
-        if (!pl) return;
+        if (m_leaving || !pl) return;
         if (!load(pl)) return notify("FLUX: this slot is empty");
         this->begin(Mode::Playing);
     }
@@ -126,6 +232,7 @@ protected:
         if (auto pl = PlayLayer::get()) save(pl);
     }
     void onStop(CCObject*) {
+        if (m_leaving) return;
         auto pl = PlayLayer::get();
         if (pl && bot.mode == Mode::Recording) save(pl);
         bot.mode = Mode::Idle;
@@ -137,6 +244,7 @@ public:
         auto ret = new FluxMenu();
         if (ret->init(pause)) {
             ret->autorelease();
+            ret->m_noElasticity = true;
             return ret;
         }
         delete ret;
@@ -146,9 +254,61 @@ public:
 
 class FloatingButton : public CCLayer {
     PauseLayer* m_pause = nullptr;
-    CCSprite* m_icon = nullptr;
-    CCPoint m_start;
-    bool m_moved = false;
+    CCNode* m_root = nullptr;
+    CCDrawNode* m_halo = nullptr;
+    CCDrawNode* m_body = nullptr;
+    CCDrawNode* m_icon = nullptr;
+    CCPoint m_start, m_grab, m_target;
+    ccColor3B m_color{0, 0, 0};
+    int m_mode = -1;
+    bool m_moved = false, m_pressed = false;
+    float m_scale = 0.f, m_time = 0.f;
+
+    void paint(ccColor3B c, int mode) {
+        ccColor3B state = mode == 1 ? ccColor3B{255, 60, 80} : c;
+        m_halo->clear();
+        m_halo->drawDot({0.f, 0.f}, 27.f, rgba(state, .22f));
+        m_body->clear();
+        m_body->drawDot({0.f, 0.f}, 23.f, rgba(state));
+        m_body->drawDot({0.f, 0.f}, 20.f, {.07f, .08f, .13f, 1.f});
+        m_body->drawDot({-5.f, 7.f}, 8.f, {1.f, 1.f, 1.f, .08f});
+        m_icon->clear();
+        auto fill = rgba(state);
+        if (mode == 1) {
+            m_icon->drawDot({0.f, 0.f}, 8.f, fill);
+        } else if (mode == 2) {
+            CCPoint v[] = {{-5.f, -9.f}, {10.f, 0.f}, {-5.f, 9.f}};
+            m_icon->drawPolygon(v, 3, fill, 0.f, fill);
+        } else {
+            CCPoint v[] = {{0.f, -11.f}, {9.f, 0.f}, {0.f, 11.f}, {-9.f, 0.f}};
+            m_icon->drawPolygon(v, 4, fill, 0.f, fill);
+        }
+    }
+
+    CCPoint clamped(CCPoint p) {
+        auto size = CCDirector::sharedDirector()->getWinSize();
+        return {std::clamp(p.x, 28.f, size.width - 28.f), std::clamp(p.y, 28.f, size.height - 28.f)};
+    }
+
+    void setup(PauseLayer* pause) {
+        m_pause = pause;
+        m_root = CCNode::create();
+        this->addChild(m_root);
+        auto shadow = CCDrawNode::create();
+        shadow->drawDot({2.f, -4.f}, 24.f, {0.f, 0.f, 0.f, .4f});
+        m_halo = CCDrawNode::create();
+        m_body = CCDrawNode::create();
+        m_icon = CCDrawNode::create();
+        for (auto node : {shadow, m_halo, m_body, m_icon}) m_root->addChild(node);
+        m_target = this->clamped({
+            static_cast<float>(Mod::get()->getSavedValue<int>("float-x", 45)),
+            static_cast<float>(Mod::get()->getSavedValue<int>("float-y", 45))
+        });
+        m_root->setPosition(m_target);
+        m_root->setScale(0.f);
+        this->setTouchEnabled(true);
+        this->scheduleUpdate();
+    }
 
 public:
     static FloatingButton* create(PauseLayer* pause) {
@@ -159,21 +319,27 @@ public:
         return ret;
     }
 
-    void setup(PauseLayer* pause) {
-        m_pause = pause;
-        m_icon = CCSprite::createWithSpriteFrameName("GJ_playEditorBtn_001.png");
-        m_icon->setPosition({
-            static_cast<float>(Mod::get()->getSavedValue<int>("float-x", 45)),
-            static_cast<float>(Mod::get()->getSavedValue<int>("float-y", 45))
-        });
-        this->addChild(m_icon);
-        this->setTouchEnabled(true);
-        this->scheduleUpdate();
-    }
-
-    void update(float) override {
-        m_icon->setScale(.7f * flux::get("floatsize") / 100.f);
-        m_icon->setColor(flux::accent());
+    void update(float dt) override {
+        m_time += dt;
+        float ease = 1.f - std::exp(-22.f * dt); // frame-rate independent smoothing
+        int mode = static_cast<int>(bot.mode);
+        auto c = flux::accent();
+        if (mode != m_mode || differs(c, m_color)) {
+            if (mode != m_mode) {
+                m_icon->stopAllActions();
+                m_icon->setScale(.3f);
+                m_icon->runAction(CCEaseBackOut::create(CCScaleTo::create(.25f, 1.f)));
+            }
+            m_mode = mode;
+            m_color = c;
+            this->paint(c, mode);
+        }
+        float goal = flux::get("floatsize") / 100.f * (m_pressed ? .86f : 1.f);
+        m_scale += (goal - m_scale) * ease;
+        m_root->setScale(m_scale);
+        m_halo->setScale(mode == 0 ? 1.f : 1.f + .08f * std::sin(m_time * 5.f));
+        auto pos = m_root->getPosition();
+        m_root->setPosition({pos.x + (m_target.x - pos.x) * ease, pos.y + (m_target.y - pos.y) * ease});
     }
 
     void registerWithTouchDispatcher() override {
@@ -181,21 +347,33 @@ public:
     }
 
     bool ccTouchBegan(CCTouch* touch, CCEvent*) override {
-        m_start = touch->getLocation();
+        auto local = this->convertTouchToNodeSpace(touch);
+        if (menuOpen || m_pressed || ccpDistance(local, m_root->getPosition()) > 28.f * m_scale) return false;
+        m_start = local;
+        m_grab = {m_root->getPositionX() - local.x, m_root->getPositionY() - local.y};
+        m_target = m_root->getPosition();
         m_moved = false;
-        return !menuOpen && m_icon->boundingBox().containsPoint(this->convertTouchToNodeSpace(touch));
+        m_pressed = true;
+        return true;
     }
 
     void ccTouchMoved(CCTouch* touch, CCEvent*) override {
-        if (ccpDistance(m_start, touch->getLocation()) > 8.f) m_moved = true;
-        if (m_moved) m_icon->setPosition(this->convertTouchToNodeSpace(touch));
+        auto local = this->convertTouchToNodeSpace(touch);
+        if (ccpDistance(m_start, local) > 8.f) m_moved = true;
+        if (m_moved) m_target = this->clamped({local.x + m_grab.x, local.y + m_grab.y});
     }
 
     void ccTouchEnded(CCTouch*, CCEvent*) override {
+        m_pressed = false;
         if (!m_moved) return FluxMenu::create(m_pause)->show();
-        Mod::get()->setSavedValue<int>("float-x", static_cast<int>(m_icon->getPositionX()));
-        Mod::get()->setSavedValue<int>("float-y", static_cast<int>(m_icon->getPositionY()));
+        // Glide to the nearest side so the button stays out of the way.
+        float width = CCDirector::sharedDirector()->getWinSize().width;
+        m_target.x = m_target.x < width / 2 ? 28.f : width - 28.f;
+        Mod::get()->setSavedValue<int>("float-x", static_cast<int>(m_target.x));
+        Mod::get()->setSavedValue<int>("float-y", static_cast<int>(m_target.y));
     }
+
+    void ccTouchCancelled(CCTouch*, CCEvent*) override { m_pressed = false; }
 };
 
 class $modify(PauseLayer) {
