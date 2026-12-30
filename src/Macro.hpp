@@ -1,5 +1,6 @@
 #pragma once
 // Pure macro logic with no game dependencies, so it can be unit tested.
+#include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <cstdint>
@@ -41,6 +42,63 @@ public:
     long long date = 0; // unix seconds, 0 = unknown (old files)
 
     void add(Input in) { inputs.push_back(in); }
+
+    struct Press { size_t down; int up; }; // indices into inputs; up < 0 = never released
+
+    std::vector<Press> presses() const {
+        std::vector<Press> out;
+        std::map<std::pair<int, bool>, size_t> open;
+        for (size_t i = 0; i < inputs.size(); ++i) {
+            std::pair<int, bool> key{inputs[i].button, inputs[i].player1};
+            if (inputs[i].down) {
+                open[key] = out.size();
+                out.push_back({i, -1});
+            } else if (auto it = open.find(key); it != open.end()) {
+                out[it->second].up = static_cast<int>(i);
+                open.erase(it);
+            }
+        }
+        return out;
+    }
+
+    // Moves a press's start and end by some ticks. Returns the new index of its
+    // press input, or -1 (and changes nothing) if it would overlap the same key.
+    int shift(size_t down, int dStart, int dEnd) {
+        int up = -1;
+        for (auto const& p : presses()) if (p.down == down) up = p.up;
+        auto const first = inputs[down];
+        long long start = static_cast<long long>(first.tick) + dStart;
+        long long end = up >= 0 ? static_cast<long long>(inputs[up].tick) + dEnd : start;
+        if (start < 0 || (up >= 0 && end <= start)) return -1;
+        for (size_t i = 0; i < inputs.size(); ++i) {
+            auto const& o = inputs[i];
+            if (i == down || static_cast<int>(i) == up) continue;
+            if (o.button != first.button || o.player1 != first.player1) continue;
+            if (i < down ? start <= o.tick : end >= o.tick) return -1;
+        }
+        forgetPositions(static_cast<uint32_t>(std::min<long long>(first.tick, start)));
+        inputs[down].tick = static_cast<uint32_t>(start);
+        if (up >= 0) inputs[up].tick = static_cast<uint32_t>(end);
+        std::stable_sort(inputs.begin(), inputs.end(), [](Input const& a, Input const& b) { return a.tick < b.tick; });
+        for (size_t i = 0; i < inputs.size(); ++i) {
+            auto const& o = inputs[i];
+            if (o.tick == start && o.down && o.button == first.button && o.player1 == first.player1) return static_cast<int>(i);
+        }
+        return -1;
+    }
+
+    void erase(size_t down) {
+        int up = -1;
+        for (auto const& p : presses()) if (p.down == down) up = p.up;
+        forgetPositions(inputs[down].tick);
+        if (up >= 0) inputs.erase(inputs.begin() + up);
+        inputs.erase(inputs.begin() + down);
+    }
+
+    // After an edit the recorded path is stale, so drift checks skip it.
+    void forgetPositions(uint32_t from) {
+        for (auto& in : inputs) if (in.tick >= from) in.placed = false;
+    }
 
     // Drop everything from `tick` onwards (death / checkpoint respawn) and
     // release any button the remaining inputs would leave stuck down.

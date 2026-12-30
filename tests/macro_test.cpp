@@ -33,5 +33,17 @@ int main() {
     assert(back->inputs[0].driftedFrom(1260.f, 105.f));
     assert(!Macro::parse("FLUX1\n9 1 1 1\n3 1 1 0\n"));
     assert(!Macro::parse("FLUX1\n1 7 1 1\n"));
+    Macro e;
+    e.add({10, 1, true, true, true});
+    e.add({20, 1, true, false, true});
+    e.add({30, 1, true, true, true});
+    e.add({40, 1, true, false, true});
+    assert(e.presses().size() == 2 && e.presses()[1].up == 3);
+    assert(e.shift(0, 0, 10) == -1 && e.inputs[1].tick == 20); // would touch the next press
+    assert(e.shift(2, -15, 0) == -1);
+    assert(e.shift(2, -5, 0) == 2 && e.inputs[2].tick == 25 && e.inputs[0].placed && !e.inputs[2].placed);
+    e.erase(0);
+    assert(e.inputs.size() == 2 && e.inputs[0].tick == 25);
+    assert(Macro::parse(e.serialize()));
     std::puts("all tests passed");
 }

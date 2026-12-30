@@ -81,6 +81,8 @@ void stopBot() {
 
 }
 
+#include "Timeline.inl"
+
 class FluxMenu : public Popup {
 protected:
     struct Row {
@@ -366,7 +368,7 @@ protected:
             this->enter(box(m_mainLayer, 328.f, 32.f, {255, 255, 255}, 14, {268.f, y}));
             auto name = text(m_mainLayer, ((e.macro.favorite ? "* " : "") + title(e)).c_str(), .32f, {112.f, y + 6.f});
             name->setAnchorPoint({0.f, .5f});
-            name->limitLabelWidth(175.f, .32f, .15f);
+            name->limitLabelWidth(148.f, .32f, .15f);
             this->enter(name);
             std::string info = e.macro.level.empty() ? e.file : e.macro.level;
             if (e.macro.date > 0) {
@@ -378,11 +380,12 @@ protected:
             info += " | " + std::to_string(e.macro.inputs.size()) + " inputs";
             auto desc = CCLabelBMFont::create(info.c_str(), "chatFont.fnt");
             desc->setAnchorPoint({0.f, .5f});
-            desc->limitLabelWidth(180.f, .45f, .2f);
+            desc->limitLabelWidth(150.f, .45f, .2f);
             desc->setPosition({112.f, y - 8.f});
             m_mainLayer->addChild(desc, 1);
             this->enter(desc);
-            this->enter(this->pill("Fav", 36.f, 26.f, e.macro.favorite ? ccColor3B{170, 130, 30} : OFF_COLOR, {320.f, y}, menu_selector(FluxMenu::onFavorite), i));
+            this->enter(this->pill("Fav", 30.f, 26.f, e.macro.favorite ? ccColor3B{170, 130, 30} : OFF_COLOR, {285.f, y}, menu_selector(FluxMenu::onFavorite), i));
+            this->enter(this->pill("Edit", 36.f, 26.f, {55, 100, 190}, {322.f, y}, menu_selector(FluxMenu::onEdit), i));
             this->enter(this->pill("Use", 40.f, 26.f, {40, 150, 95}, {365.f, y}, menu_selector(FluxMenu::onUse), i));
             this->enter(this->pill("X", 30.f, 26.f, {200, 55, 75}, {408.f, y}, menu_selector(FluxMenu::onDelete), i));
             y -= 36.f;
@@ -428,12 +431,21 @@ protected:
         this->later();
     }
 
+    void onEdit(CCObject* sender) {
+        auto const& e = m_library[sender->getTag()];
+        TimelinePopup::create(e.path, e.macro, [self = Ref<FluxMenu>(this)] { self->later(); })->show();
+    }
+
     void onDelete(CCObject* sender) {
         auto const& e = m_library[sender->getTag()];
         createQuickPopup("FLUX", "Delete <cr>" + title(e) + "</c>? This can't be undone.", "Cancel", "Delete",
             [self = Ref<FluxMenu>(this), path = e.path](FLAlertLayer*, bool yes) {
                 if (!yes) return;
-                if (asp::fs::removeFile(path).isErr()) notify("FLUX: delete failed");
+                if (asp::fs::removeFile(path).isErr()) {
+                    notify("FLUX: delete failed");
+                } else {
+                    (void)asp::fs::removeFile(path.string() + ".orig"); // timeline backup, if any
+                }
                 self->later();
             });
     }
