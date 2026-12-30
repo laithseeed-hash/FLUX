@@ -35,6 +35,7 @@ struct Bot {
     int slot = 1; // locked in when recording starts
     bool warned = false;
     bool tainted = false;
+    bool noclipped = false; // this attempt used noclip, so it can never count
     cocos2d::CCPoint at[2]; // player positions when this physics step began
 } bot;
 
@@ -104,8 +105,8 @@ void writeSlot(PlayLayer* pl, int slot) {
     bot.macro.date = static_cast<long long>(std::time(nullptr));
     auto res = file::writeStringSafe(macroPath(pl->m_level, slot), bot.macro.serialize());
     if (res.isErr()) return notify("FLUX: save FAILED");
+    if (bot.unsaved) (void)asp::fs::removeFile(recoveryPath()); // the recording is safe now
     bot.unsaved = false;
-    (void)asp::fs::removeFile(recoveryPath()); // the recording is safe now
     notify("FLUX: saved to slot " + std::to_string(slot));
 }
 
@@ -213,7 +214,7 @@ class $modify(PlayLayer) {
 
         // Checkpoints restore the tick counter, so this covers practice mode too.
         uint32_t tick = m_gameState.m_currentProgress;
-        if (tick == 0) bot.tainted = false; // a checkpoint respawn keeps the mark
+        if (tick == 0) bot.tainted = bot.noclipped = false; // checkpoints keep the marks
         if (bot.mode == Mode::Recording) bot.macro.rewind(tick);
         if (bot.mode == Mode::Playing) bot.next = bot.macro.seek(tick);
     }
@@ -227,7 +228,7 @@ class $modify(PlayLayer) {
     void levelComplete() {
         if (bot.mode == Mode::Recording && flux::get("autosave")) save(this, false);
         bot.mode = Mode::Idle;
-        bool safe = bot.tainted && flux::get("safe");
+        bool safe = bot.noclipped || (bot.tainted && flux::get("safe"));
         bool testMode = m_isTestMode;
         if (safe) m_isTestMode = true; // the game saves nothing for test runs
         PlayLayer::levelComplete();
@@ -236,8 +237,13 @@ class $modify(PlayLayer) {
     }
 
     void destroyPlayer(PlayerObject* player, GameObject* object) {
+        // The anticheat spike must still "kill", or the game flags the attempt.
+        if (object != m_anticheatSpike && flux::get("noclip")) {
+            bot.noclipped = true;
+            return;
+        }
         bool testMode = m_isTestMode;
-        if (bot.tainted && flux::get("safe")) m_isTestMode = true; // blocks new bests
+        if (bot.noclipped || (bot.tainted && flux::get("safe"))) m_isTestMode = true; // blocks new bests
         PlayLayer::destroyPlayer(player, object);
         m_isTestMode = testMode;
     }
@@ -256,5 +262,16 @@ class $modify(CCScheduler) {
         auto pl = PlayLayer::get();
         if (pl && !pl->m_isPaused) dt *= flux::get("speed") / 100.f;
         CCScheduler::update(dt);
+
+        // Keep music and sounds at the same speed as the game.
+        static float applied = 1.f;
+        float pitch = pl && !pl->m_isPaused && flux::get("pitch") ? flux::get("speed") / 100.f : 1.f;
+        if (pitch == applied) return;
+        auto system = FMODAudioEngine::sharedEngine()->m_system;
+        FMOD::ChannelGroup* master = nullptr;
+        if (system && system->getMasterChannelGroup(&master) == FMOD_OK && master) {
+            master->setPitch(pitch);
+            applied = pitch;
+        }
     }
 };

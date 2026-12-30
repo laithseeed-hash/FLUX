@@ -84,11 +84,12 @@ inline void onClick(GJBaseGameLayer* layer, bool player1) {
         FMODAudioEngine::sharedEngine()->playEffect("playSound_01.ogg", 1.f, 0.f, get("volume") / 100.f);
     }
     auto player = player1 ? layer->m_player1 : layer->m_player2;
-    if (get("lowlag") || !player || !player->getParent()) return;
+    auto parent = layer->m_objectLayer;
+    if (get("lowlag") || !player || !parent) return;
     auto at = player->getPosition();
-    if (get("particles")) burst(player->getParent(), at, get("amount"), get("spread"), get("size"));
+    if (get("particles")) burst(parent, at, get("amount"), get("spread"), get("size"));
     // Shockwave: a tight, evenly spread outer ring of tiny sparks.
-    if (get("ring")) burst(player->getParent(), at, 16, get("spread") * 1.6f, 2.f);
+    if (get("ring")) burst(parent, at, 16, get("spread") * 1.6f, 2.f);
 }
 
 class Hud : public cocos2d::CCNode {
@@ -96,7 +97,7 @@ class Hud : public cocos2d::CCNode {
     cocos2d::CCLabelBMFont* m_badge = nullptr;
     cocos2d::CCLabelBMFont* m_stats = nullptr;
     float m_time = 0.f;
-    int m_shownMode = -1, m_cps = -1, m_total = -1, m_count = -1, m_speed = -1;
+    int m_shownMode = -1, m_cps = -1, m_total = -1, m_count = -1, m_speed = -1, m_noclip = -1;
 
 public:
     static Hud* create(std::function<int()> mode, std::function<int()> inputs) {
@@ -145,10 +146,13 @@ public:
         int total = get("total") ? totalClicks : -2;
         int count = get("inputs") ? m_inputs() : -2;
         int speed = get("speed");
-        if (cps != m_cps || total != m_total || count != m_count || speed != m_speed) {
+        int noclip = get("noclip");
+        if (cps != m_cps || total != m_total || count != m_count || speed != m_speed || noclip != m_noclip) {
             m_speed = speed;
+            m_noclip = noclip;
             m_cps = cps; m_total = total; m_count = count;
             std::string text;
+            if (noclip) text += "NOCLIP - not counted\n";
             if (speed != 100) text += "SPEED " + std::to_string(speed) + "%\n";
             if (cps >= 0) text += "CPS " + std::to_string(cps) + "\n";
             if (total >= 0) text += "Clicks " + std::to_string(total) + "\n";

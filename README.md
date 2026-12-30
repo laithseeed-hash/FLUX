@@ -1,15 +1,13 @@
 # FLUX
 
-A Geometry Dash macro recorder and playback Geode mod.
+A Geometry Dash macro recorder and playback Geode mod (Geometry Dash 2.2091, Geode 6.2.0, Android ARM64).
 
-## Use
-Pause a level and tap **FLUX**.
-- **Record**: restarts the level and records your inputs. Practice mode checkpoints work.
-- **Stop**: saves the macro (completing the level also saves it).
-- **Play**: restarts the level and replays the saved macro.
+Tap the floating FLUX button, or the one on the pause screen.
 
-One macro is saved per level. Quitting while recording discards the recording.
+- **Record / Play / Stop**: tick-based macros, 10 slots per level, practice checkpoints supported.
+- **Library**: search, sort, favorite, copy to a level, delete. Macro files are `.flux` files in the mod's save folder.
+- **Editor**: move, resize, add and delete presses, with undo and revert.
+- **Safety**: overwrite prompts, recovery copy on pause, safe mode for replays and speed changes.
+- **Extras**: themes, HUD, click effects, speed control with matching audio, noclip for testing (never counted).
+
 Turn off Click Between Frames while recording and playing.
-
-## Platform
-Geometry Dash 2.2091, Geode 6.2.0, Android ARM64

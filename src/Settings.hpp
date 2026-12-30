@@ -42,6 +42,8 @@ inline constexpr Setting SETTINGS[] = {
     {4, "sound", "Click sound", 0, 0, 1, 1, "Plays a sound on each tap"},
     {4, "volume", "Click volume %", 50, 10, 100, 10, "How loud the click is"},
     {4, "safe", "Safe mode", 1, 0, 1, 1, "No progress on replays or speed hack"},
+    {4, "noclip", "Noclip (testing)", 0, 0, 1, 1, "No deaths. These runs never count"},
+    {4, "pitch", "Audio follows speed", 1, 0, 1, 1, "Music matches the game speed"},
 };
 
 // Cached so per-frame code never touches the save file's JSON.
@@ -91,6 +93,12 @@ inline void saveColor(char const* key, cocos2d::ccColor3B c) {
     geode::Mod::get()->setSavedValue<int>(key, (c.r << 16) | (c.g << 8) | c.b);
 }
 
+// The theme's own accent, ignoring rainbow mode.
+inline cocos2d::ccColor3B themeAccent() {
+    int theme = get("theme");
+    return theme == 11 ? savedColor("custom-accent", THEMES[11].accent) : THEMES[theme].accent;
+}
+
 inline cocos2d::ccColor3B accent() {
     if (get("rainbow")) {
         static auto const start = std::chrono::steady_clock::now();
@@ -98,8 +106,7 @@ inline cocos2d::ccColor3B accent() {
         auto wave = [t](float shift) { return static_cast<GLubyte>(150 + 105 * std::sin(t + shift)); };
         return {wave(0.f), wave(2.1f), wave(4.2f)};
     }
-    int theme = get("theme");
-    return theme == 11 ? savedColor("custom-accent", THEMES[11].accent) : THEMES[theme].accent;
+    return themeAccent();
 }
 
 inline cocos2d::ccColor3B panel() {

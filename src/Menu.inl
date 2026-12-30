@@ -527,9 +527,9 @@ protected:
     // Picking a color switches to the Custom theme.
     void onColor(CCObject* sender) {
         bool isPanel = sender->getTag() == 1;
-        auto picker = ColorPickPopup::create(isPanel ? flux::panel() : flux::accent());
+        auto picker = ColorPickPopup::create(isPanel ? flux::panel() : flux::themeAccent());
         picker->setCallback([isPanel](ccColor4B const& color) {
-            auto accent = flux::accent();
+            auto accent = flux::themeAccent();
             auto panel = flux::panel();
             (isPanel ? panel : accent) = {color.r, color.g, color.b};
             flux::saveColor("custom-accent", accent);
