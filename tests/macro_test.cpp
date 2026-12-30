@@ -45,5 +45,9 @@ int main() {
     e.erase(0);
     assert(e.inputs.size() == 2 && e.inputs[0].tick == 25);
     assert(Macro::parse(e.serialize()));
+    assert(e.insert(30, 50, 1, true) == -1);          // inside the existing press
+    assert(e.insert(5, 12, 1, true) == 0 && e.presses().size() == 2);
+    assert(e.insert(100, 112, 1, false) == 4);
+    assert(Macro::parse(e.serialize()));
     std::puts("all tests passed");
 }

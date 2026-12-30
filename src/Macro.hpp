@@ -87,6 +87,24 @@ public:
         return -1;
     }
 
+    // Adds a press. Returns its index, or -1 if that key is already held then.
+    int insert(uint32_t start, uint32_t end, int button, bool player1) {
+        if (end <= start) return -1;
+        for (auto const& p : presses()) {
+            auto const& o = inputs[p.down];
+            if (o.button != button || o.player1 != player1) continue;
+            bool endsBefore = p.up >= 0 && inputs[p.up].tick < start;
+            if (!endsBefore && o.tick <= end) return -1;
+        }
+        forgetPositions(start);
+        auto later = [](uint32_t tick, Input const& in) { return tick < in.tick; };
+        auto at = std::upper_bound(inputs.begin(), inputs.end(), start, later) - inputs.begin();
+        inputs.insert(inputs.begin() + at, {start, button, player1, true});
+        auto up = std::upper_bound(inputs.begin() + at + 1, inputs.end(), end, later);
+        inputs.insert(up, {end, button, player1, false});
+        return static_cast<int>(at);
+    }
+
     void erase(size_t down) {
         int up = -1;
         for (auto const& p : presses()) if (p.down == down) up = p.up;

@@ -121,7 +121,7 @@ protected:
         box(m_mainLayer, 92.f, 216.f, {255, 255, 255}, 10, {52.f, 112.f}, -1);
         m_logo = text(m_mainLayer, "FLUX", .65f, {62.f, 248.f});
 
-        char const* tabs[] = {"Macro", "Effects", "HUD", "Menu", "Sound", "Library"};
+        char const* tabs[] = {"Macro", "Effects", "HUD", "Menu", "Extra", "Library"};
         for (int i = 0; i < 6; ++i) {
             this->pill(tabs[i], 78.f, 28.f, {40, 43, 66}, {54.f, 200.f - i * 33.f}, menu_selector(FluxMenu::onTab), i);
         }

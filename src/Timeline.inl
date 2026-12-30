@@ -14,7 +14,7 @@ protected:
     float m_touchFrom = 0.f;
     bool m_onCanvas = false, m_dragged = false, m_dirty = false;
 
-    enum Action { PREV, NEXT, ZOOM_OUT, ZOOM_IN, START_BACK, START_ON, SHORTER, LONGER, REMOVE, UNDO, REDO, REVERT, SAVE };
+    enum Action { PREV, NEXT, ADD, ZOOM_OUT, ZOOM_IN, START_BACK, START_ON, SHORTER, LONGER, REMOVE, UNDO, REDO, REVERT, SAVE };
 
     bool setupTimeline() {
         if (!Popup::init(440.f, 270.f)) return false;
@@ -29,7 +29,7 @@ protected:
         m_mainLayer->addChild(m_canvas, 1);
         m_info = text(m_mainLayer, "", .3f, {220.f, 134.f});
 
-        this->row({"< Press", "Press >", "Zoom -", "Zoom +"}, PREV, 104.f);
+        this->row({"< Press", "Press >", "Add", "Zoom -", "Zoom +"}, PREV, 104.f);
         this->row({"Start -", "Start +", "Shorter", "Longer", "Delete"}, START_BACK, 66.f);
         this->row({"Undo", "Redo", "Revert", "Save"}, UNDO, 28.f);
         this->refresh();
@@ -117,6 +117,21 @@ protected:
         this->refresh();
     }
 
+    // A short P1 jump in the middle of the view.
+    void add() {
+        auto copy = m_macro;
+        auto middle = static_cast<uint32_t>(m_from + m_span / 2);
+        int added = copy.insert(middle, middle + 12, 1, true);
+        if (added < 0) return notify("FLUX: a press is already there");
+        this->remember();
+        m_macro = std::move(copy);
+        m_presses = m_macro.presses();
+        for (int i = 0; i < static_cast<int>(m_presses.size()); ++i) {
+            if (static_cast<int>(m_presses[i].down) == added) m_selected = i;
+        }
+        this->refresh();
+    }
+
     void step(std::vector<std::vector<flux::Input>>& from, std::vector<std::vector<flux::Input>>& to) {
         if (from.empty()) return;
         to.push_back(m_macro.inputs);
@@ -164,6 +179,7 @@ protected:
                 m_from = std::max(0.f, middle - m_span / 2);
                 break;
             }
+            case ADD: return this->add();
             case START_BACK: return this->edit(-1, 0);
             case START_ON: return this->edit(1, 0);
             case SHORTER: return this->edit(0, -1);

@@ -41,6 +41,7 @@ inline constexpr Setting SETTINGS[] = {
     {3, "fab_lock", "Lock button", 0, 0, 1, 1, "Stops accidental dragging"},
     {4, "sound", "Click sound", 0, 0, 1, 1, "Plays a sound on each tap"},
     {4, "volume", "Click volume %", 50, 10, 100, 10, "How loud the click is"},
+    {4, "safe", "Safe mode", 1, 0, 1, 1, "No progress on replays or speed hack"},
 };
 
 // Cached so per-frame code never touches the save file's JSON.

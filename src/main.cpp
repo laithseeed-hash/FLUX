@@ -34,6 +34,7 @@ struct Bot {
     bool unsaved = false;
     int slot = 1; // locked in when recording starts
     bool warned = false;
+    bool tainted = false;
     cocos2d::CCPoint at[2]; // player positions when this physics step began
 } bot;
 
@@ -169,6 +170,7 @@ class $modify(GJBaseGameLayer) {
         if (!ours) return GJBaseGameLayer::processCommands(dt, isHalfTick, isLastTick);
 
         bot.stepTick = m_gameState.m_currentProgress;
+        if (bot.mode == Mode::Playing || flux::get("speed") != 100) bot.tainted = true;
         bot.inStep = true;
         if (m_player1) bot.at[0] = m_player1->getPosition();
         if (m_player2) bot.at[1] = m_player2->getPosition();
@@ -211,6 +213,7 @@ class $modify(PlayLayer) {
 
         // Checkpoints restore the tick counter, so this covers practice mode too.
         uint32_t tick = m_gameState.m_currentProgress;
+        if (tick == 0) bot.tainted = false; // a checkpoint respawn keeps the mark
         if (bot.mode == Mode::Recording) bot.macro.rewind(tick);
         if (bot.mode == Mode::Playing) bot.next = bot.macro.seek(tick);
     }
@@ -224,7 +227,19 @@ class $modify(PlayLayer) {
     void levelComplete() {
         if (bot.mode == Mode::Recording && flux::get("autosave")) save(this, false);
         bot.mode = Mode::Idle;
+        bool safe = bot.tainted && flux::get("safe");
+        bool testMode = m_isTestMode;
+        if (safe) m_isTestMode = true; // the game saves nothing for test runs
         PlayLayer::levelComplete();
+        m_isTestMode = testMode;
+        if (safe) notify("FLUX: safe mode, run not counted");
+    }
+
+    void destroyPlayer(PlayerObject* player, GameObject* object) {
+        bool testMode = m_isTestMode;
+        if (bot.tainted && flux::get("safe")) m_isTestMode = true; // blocks new bests
+        PlayLayer::destroyPlayer(player, object);
+        m_isTestMode = testMode;
     }
 
     void onQuit() {
