@@ -5,6 +5,7 @@
 #include <Geode/modify/PauseLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
 #include <Geode/utils/file.hpp>
+#include <Geode/ui/ColorPickPopup.hpp>
 #include <asp/fs.hpp>
 #include <algorithm>
 #include <Geode/modify/CCScheduler.hpp>
@@ -57,6 +58,21 @@ bool pending() {
     return bot.unsaved && !bot.macro.inputs.empty();
 }
 
+asp::fs::Path recoveryPath() {
+    return Mod::get()->getSaveDir() / std::string("recovery.flux");
+}
+
+void writeRecovery(PlayLayer* pl) {
+    if (!pending()) return;
+    auto copy = bot.macro;
+    copy.name = "Recovery";
+    copy.level = std::string(pl->m_level->m_levelName);
+    copy.date = static_cast<long long>(std::time(nullptr));
+    if (file::writeStringSafe(recoveryPath(), copy.serialize()).isErr()) {
+        log::warn("Could not write the recovery file");
+    }
+}
+
 // Falls back to the name-only file older versions wrote for your own levels.
 std::optional<std::string> readText(PlayLayer* pl, int slot) {
     auto res = file::readString(macroPath(pl->m_level, slot));
@@ -88,6 +104,7 @@ void writeSlot(PlayLayer* pl, int slot) {
     auto res = file::writeStringSafe(macroPath(pl->m_level, slot), bot.macro.serialize());
     if (res.isErr()) return notify("FLUX: save FAILED");
     bot.unsaved = false;
+    (void)asp::fs::removeFile(recoveryPath()); // the recording is safe now
     notify("FLUX: saved to slot " + std::to_string(slot));
 }
 
@@ -196,6 +213,12 @@ class $modify(PlayLayer) {
         uint32_t tick = m_gameState.m_currentProgress;
         if (bot.mode == Mode::Recording) bot.macro.rewind(tick);
         if (bot.mode == Mode::Playing) bot.next = bot.macro.seek(tick);
+    }
+
+    // Also runs when the app loses focus, just before Android might close it.
+    void pauseGame(bool unfocused) {
+        writeRecovery(this);
+        PlayLayer::pauseGame(unfocused);
     }
 
     void levelComplete() {

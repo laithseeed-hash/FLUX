@@ -19,7 +19,7 @@ protected:
     bool setupTimeline() {
         if (!Popup::init(440.f, 270.f)) return false;
         m_bgSprite->setVisible(false);
-        box(m_mainLayer, 440.f, 270.f, {17, 19, 32}, 255, {220.f, 135.f}, -2);
+        box(m_mainLayer, 440.f, 270.f, flux::panel(), 255, {220.f, 135.f}, -2);
         text(m_mainLayer, "TIMELINE", .55f, {220.f, 252.f})->setColor(flux::accent());
         box(m_mainLayer, 400.f, 38.f, {255, 255, 255}, 14, {220.f, 209.f}, -1);
         box(m_mainLayer, 400.f, 38.f, {255, 255, 255}, 14, {220.f, 167.f}, -1);

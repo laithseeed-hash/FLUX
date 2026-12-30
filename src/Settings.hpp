@@ -30,7 +30,7 @@ inline constexpr Setting SETTINGS[] = {
     {2, "total", "Click counter", 0, 0, 1, 1, "Clicks this attempt"},
     {2, "inputs", "Macro input count", 0, 0, 1, 1, "Inputs in the current macro"},
     {2, "opacity", "HUD opacity %", 80, 20, 100, 10, "How solid the on-screen text is"},
-    {3, "theme", "Color theme", 0, 0, 5, 1, "Six accent colors"},
+    {3, "theme", "Color theme", 0, 0, 11, 1, "Last one uses your own colors"},
     {3, "rainbow", "Rainbow mode", 0, 0, 1, 1, "Cycles the accent color"},
     {3, "floatsize", "Floating button size %", 100, 60, 160, 10, "Size of the floating button"},
     {3, "anim", "Menu animations", 1, 0, 1, 1, "Menu slides and pop-ins"},
@@ -69,6 +69,27 @@ inline void set(Setting const& s, int value) {
     geode::Mod::get()->setSavedValue<int>(s.key, value);
 }
 
+struct Theme { char const* name; cocos2d::ccColor3B accent, panel; };
+
+inline constexpr Theme THEMES[] = {
+    {"Cyber", {0, 230, 255}, {17, 19, 32}},      {"Violet", {190, 90, 255}, {26, 18, 40}},
+    {"Emerald", {60, 255, 130}, {12, 30, 24}},   {"Crimson", {255, 70, 100}, {36, 14, 20}},
+    {"Amber", {255, 190, 40}, {34, 26, 14}},     {"Mono", {255, 255, 255}, {22, 22, 22}},
+    {"Midnight", {100, 140, 255}, {8, 10, 24}},  {"Ocean", {40, 200, 200}, {8, 30, 42}},
+    {"Aurora", {130, 255, 210}, {20, 20, 44}},   {"Rose", {255, 140, 190}, {38, 20, 32}},
+    {"Sunset", {255, 130, 60}, {40, 18, 30}},    {"Custom", {0, 230, 255}, {17, 19, 32}},
+};
+
+// Custom colors are saved as one 0xRRGGBB number each.
+inline cocos2d::ccColor3B savedColor(char const* key, cocos2d::ccColor3B fallback) {
+    int packed = geode::Mod::get()->getSavedValue<int>(key, (fallback.r << 16) | (fallback.g << 8) | fallback.b);
+    return {static_cast<GLubyte>(packed >> 16), static_cast<GLubyte>(packed >> 8), static_cast<GLubyte>(packed)};
+}
+
+inline void saveColor(char const* key, cocos2d::ccColor3B c) {
+    geode::Mod::get()->setSavedValue<int>(key, (c.r << 16) | (c.g << 8) | c.b);
+}
+
 inline cocos2d::ccColor3B accent() {
     if (get("rainbow")) {
         static auto const start = std::chrono::steady_clock::now();
@@ -76,11 +97,19 @@ inline cocos2d::ccColor3B accent() {
         auto wave = [t](float shift) { return static_cast<GLubyte>(150 + 105 * std::sin(t + shift)); };
         return {wave(0.f), wave(2.1f), wave(4.2f)};
     }
-    static cocos2d::ccColor3B const themes[] = {
-        {0, 230, 255}, {190, 90, 255}, {60, 255, 130},
-        {255, 70, 100}, {255, 190, 40}, {255, 255, 255},
-    };
-    return themes[get("theme")];
+    int theme = get("theme");
+    return theme == 11 ? savedColor("custom-accent", THEMES[11].accent) : THEMES[theme].accent;
+}
+
+inline cocos2d::ccColor3B panel() {
+    int theme = get("theme");
+    return theme == 11 ? savedColor("custom-panel", THEMES[11].panel) : THEMES[theme].panel;
+}
+
+// What the menu shows next to a slider.
+inline std::string shown(Setting const& s) {
+    int value = get(s.key);
+    return std::string_view(s.key) == "theme" ? std::string(THEMES[value].name) : std::to_string(value);
 }
 
 }

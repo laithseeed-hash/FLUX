@@ -107,6 +107,7 @@ protected:
     TextInput* m_name = nullptr;
     CCLabelBMFont* m_info = nullptr;
     Box* m_border = nullptr;
+    Box* m_panel = nullptr;
     CCLabelBMFont* m_logo = nullptr;
     CCLayerColor* m_underline = nullptr;
     ccColor3B m_color{0, 0, 0};
@@ -116,7 +117,7 @@ protected:
         m_bgSprite->setVisible(false);
         box(m_mainLayer, 446.f, 276.f, {0, 0, 0}, 110, {224.f, 131.f}, -4);
         m_border = box(m_mainLayer, 443.f, 273.f, {255, 255, 255}, 255, {220.f, 135.f}, -3);
-        box(m_mainLayer, 439.f, 269.f, {17, 19, 32}, 255, {220.f, 135.f}, -2);
+        m_panel = box(m_mainLayer, 439.f, 269.f, flux::panel(), 255, {220.f, 135.f}, -2);
         box(m_mainLayer, 92.f, 216.f, {255, 255, 255}, 10, {52.f, 112.f}, -1);
         m_logo = text(m_mainLayer, "FLUX", .65f, {62.f, 248.f});
 
@@ -242,7 +243,8 @@ protected:
                 row.slider->setPosition({346.f, y});
                 m_mainLayer->addChild(row.slider, 1);
                 this->enter(row.slider);
-                row.value = text(m_mainLayer, std::to_string(flux::get(s.key)).c_str(), .3f, {416.f, y});
+                row.value = text(m_mainLayer, flux::shown(s).c_str(), .3f, {416.f, y});
+                row.value->limitLabelWidth(40.f, .3f, .1f);
                 this->enter(row.value);
             }
             m_rows.push_back(row);
@@ -252,6 +254,8 @@ protected:
 
         if (m_query.empty() && m_fluxTab == 3) {
             this->enter(this->pill("Reset pos", 76.f, 26.f, OFF_COLOR, {144.f, 34.f}, menu_selector(FluxMenu::onResetButton), 0));
+            this->enter(this->pill("Accent", 54.f, 26.f, OFF_COLOR, {362.f, 34.f}, menu_selector(FluxMenu::onColor), 0));
+            this->enter(this->pill("Panel", 42.f, 26.f, OFF_COLOR, {412.f, 34.f}, menu_selector(FluxMenu::onColor), 1));
         }
         if (m_query.empty() && m_fluxTab == 0) {
             m_name = TextInput::create(180.f, "Name this macro");
@@ -274,6 +278,7 @@ protected:
     }
 
     void update(float) override {
+        m_panel->setColor(flux::panel());
         auto c = flux::accent();
         if (!differs(c, m_color)) return;
         m_color = c;
@@ -484,7 +489,8 @@ protected:
             auto const& s = flux::SETTINGS[row.setting];
             int steps = static_cast<int>(std::lround(row.slider->getValue() * (s.max - s.min) / s.step));
             flux::set(s, s.min + steps * s.step);
-            row.value->setString(std::to_string(flux::get(s.key)).c_str());
+            row.value->setString(flux::shown(s).c_str());
+            row.value->limitLabelWidth(40.f, .3f, .1f);
             if (std::string_view(s.key) == "slot") this->showSlot();
         }
     }
@@ -518,6 +524,23 @@ protected:
         Popup::onClose(nullptr);
         stopBot();
     }
+    // Picking a color switches to the Custom theme.
+    void onColor(CCObject* sender) {
+        bool isPanel = sender->getTag() == 1;
+        auto picker = ColorPickPopup::create(isPanel ? flux::panel() : flux::accent());
+        picker->setCallback([isPanel](ccColor4B const& color) {
+            auto accent = flux::accent();
+            auto panel = flux::panel();
+            (isPanel ? panel : accent) = {color.r, color.g, color.b};
+            flux::saveColor("custom-accent", accent);
+            flux::saveColor("custom-panel", panel);
+            flux::set(*std::find_if(std::begin(flux::SETTINGS), std::end(flux::SETTINGS), [](auto const& s) {
+                return std::string_view(s.key) == "theme";
+            }), 11);
+        });
+        picker->show();
+    }
+
     void onResetButton(CCObject*) {
         Mod::get()->setSavedValue<int>("fab-x", -1);
         notify("FLUX: button position reset");
