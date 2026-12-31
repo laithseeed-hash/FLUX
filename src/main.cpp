@@ -172,6 +172,7 @@ class $modify(GJBaseGameLayer) {
 
         bot.stepTick = m_gameState.m_currentProgress;
         if (bot.mode == Mode::Playing || flux::get("speed") != 100) bot.tainted = true;
+        if (flux::get("noclip")) bot.noclipped = true;
         bot.inStep = true;
         if (m_player1) bot.at[0] = m_player1->getPosition();
         if (m_player2) bot.at[1] = m_player2->getPosition();
