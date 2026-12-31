@@ -29,6 +29,7 @@ inline constexpr Setting SETTINGS[] = {
     {2, "cps", "CPS counter", 1, 0, 1, 1, "Clicks in the last second"},
     {2, "total", "Click counter", 0, 0, 1, 1, "Clicks this attempt"},
     {2, "inputs", "Macro input count", 0, 0, 1, 1, "Inputs in the current macro"},
+    {2, "progress", "Time and progress", 1, 0, 1, 1, "Timer and playback bar"},
     {2, "opacity", "HUD opacity %", 80, 20, 100, 10, "How solid the on-screen text is"},
     {3, "theme", "Color theme", 0, 0, 11, 1, "Last one uses your own colors"},
     {3, "rainbow", "Rainbow mode", 0, 0, 1, 1, "Cycles the accent color"},

@@ -44,6 +44,25 @@ public:
 
     void add(Input in) { inputs.push_back(in); }
 
+    uint32_t duration() const { return inputs.empty() ? 0 : inputs.back().tick; }
+
+    bool twoPlayer() const {
+        return std::any_of(inputs.begin(), inputs.end(), [](Input const& in) { return !in.player1; });
+    }
+
+    bool sameInputs(Macro const& other) const {
+        return std::equal(inputs.begin(), inputs.end(), other.inputs.begin(), other.inputs.end(),
+            [](Input const& a, Input const& b) {
+                return a.tick == b.tick && a.button == b.button && a.player1 == b.player1 && a.down == b.down;
+            });
+    }
+
+    // Ticks as m:ss, at 240 ticks per second.
+    static std::string clock(uint32_t ticks) {
+        uint32_t s = ticks / 240;
+        return std::to_string(s / 60) + (s % 60 < 10 ? ":0" : ":") + std::to_string(s % 60);
+    }
+
     struct Press { size_t down; int up; }; // indices into inputs; up < 0 = never released
 
     std::vector<Press> presses() const {

@@ -5,6 +5,7 @@
 #include <cmath>
 #include <deque>
 #include <functional>
+#include "Macro.hpp"
 #include "Settings.hpp"
 
 namespace flux {
@@ -94,13 +95,17 @@ inline void onClick(GJBaseGameLayer* layer, bool player1) {
 
 class Hud : public cocos2d::CCNode {
     std::function<int()> m_mode, m_inputs;
+    std::function<std::pair<uint32_t, uint32_t>()> m_ticks; // now, macro length
+    cocos2d::CCLayerColor* m_bar = nullptr;
+    std::string m_badgeText;
     cocos2d::CCLabelBMFont* m_badge = nullptr;
     cocos2d::CCLabelBMFont* m_stats = nullptr;
     float m_time = 0.f;
     int m_shownMode = -1, m_cps = -1, m_total = -1, m_count = -1, m_speed = -1, m_noclip = -1;
 
 public:
-    static Hud* create(std::function<int()> mode, std::function<int()> inputs) {
+    static Hud* create(std::function<int()> mode, std::function<int()> inputs,
+                       std::function<std::pair<uint32_t, uint32_t>()> ticks) {
         using namespace cocos2d;
         auto ret = new Hud();
         ret->init();
@@ -117,7 +122,11 @@ public:
             return label;
         };
         ret->m_badge = make(8.f, .45f);
-        ret->m_stats = make(28.f, .3f);
+        ret->m_stats = make(30.f, .3f);
+        ret->m_ticks = std::move(ticks);
+        ret->m_bar = CCLayerColor::create({255, 255, 255, 255}, 0.f, 3.f);
+        ret->m_bar->setPosition({8.f, size.height - 28.f});
+        ret->addChild(ret->m_bar);
         ret->scheduleUpdate();
         return ret;
     }
@@ -129,7 +138,22 @@ public:
         int mode = m_mode();
         float alpha = get("opacity") * 2.55f;
 
-        if (mode != m_shownMode) m_badge->setString(mode == 1 ? "REC" : mode == 2 ? "PLAY" : "");
+        auto [at, length] = m_ticks();
+        bool timed = get("progress");
+        std::string badge = mode == 1 ? "REC" : mode == 2 ? "PLAY" : "";
+        if (mode && timed) badge += " " + Macro::clock(at);
+        if (mode == 2 && timed) badge += " / " + Macro::clock(length);
+        if (badge != m_badgeText) {
+            m_badgeText = badge;
+            m_badge->setString(badge.c_str());
+        }
+        bool bar = mode == 2 && length > 0 && timed && get("badge");
+        m_bar->setVisible(bar);
+        if (bar) {
+            m_bar->setContentSize({110.f * std::min(1.f, static_cast<float>(at) / length), 3.f});
+            m_bar->setColor(accent());
+            m_bar->setOpacity(static_cast<GLubyte>(alpha));
+        }
         m_badge->setVisible(get("badge"));
         m_badge->setColor(mode == 1 ? cocos2d::ccColor3B{255, 60, 60} : accent());
         float wave = get("pulse") ? .7f + .3f * std::sin(m_time * 5.f) : 1.f;

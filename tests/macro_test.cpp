@@ -21,6 +21,13 @@ int main() {
     h.add({50, 1, true, false});
     assert(h.heldAt(30).size() == 1 && h.heldAt(30)[0].tick == 30 && h.heldAt(30)[0].down);
     assert(h.heldAt(10).empty() && h.heldAt(60).empty());
+    assert(Macro::clock(0) == "0:00" && Macro::clock(240 * 65) == "1:05");
+    Macro d;
+    d.add({480, 1, true, true});
+    Macro d2 = d;
+    assert(d.duration() == 480 && !d.twoPlayer() && d.sameInputs(d2));
+    d2.add({500, 1, false, true});
+    assert(d2.twoPlayer() && !d.sameInputs(d2));
     assert(!Macro::parse("garbage"));
     auto old = Macro::parse("FLUX1\n3 1 1 1\n");
     assert(old && old->name.empty() && !old->inputs[0].placed);

@@ -252,7 +252,11 @@ class $modify(PlayLayer) {
         if (!PlayLayer::init(level, dontCreateObjects)) return false;
         this->addChild(flux::Hud::create([] {
             return bot.mode == Mode::Recording ? 1 : bot.mode == Mode::Playing ? 2 : 0;
-        }, [] { return static_cast<int>(bot.macro.inputs.size()); }), 1000);
+        }, [] { return static_cast<int>(bot.macro.inputs.size()); }, [] {
+            auto pl = PlayLayer::get();
+            uint32_t at = pl ? pl->m_gameState.m_currentProgress : 0;
+            return std::pair<uint32_t, uint32_t>{at, bot.macro.duration()};
+        }), 1000);
         return true;
     }
 

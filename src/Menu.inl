@@ -258,6 +258,10 @@ protected:
             this->enter(this->pill("Accent", 54.f, 26.f, OFF_COLOR, {362.f, 34.f}, menu_selector(FluxMenu::onColor), 0));
             this->enter(this->pill("Panel", 42.f, 26.f, OFF_COLOR, {412.f, 34.f}, menu_selector(FluxMenu::onColor), 1));
         }
+        if (m_query.empty() && m_fluxTab == 4) {
+            this->enter(this->pill("Backup", 76.f, 26.f, OFF_COLOR, {144.f, 34.f}, menu_selector(FluxMenu::onBackup), 0));
+            this->enter(this->pill("Restore", 76.f, 26.f, OFF_COLOR, {388.f, 34.f}, menu_selector(FluxMenu::onRestore), 0));
+        }
         if (m_query.empty() && m_fluxTab == 0) {
             m_name = TextInput::create(180.f, "Name this macro");
             m_name->setCommonFilter(CommonFilter::Name);
@@ -411,6 +415,14 @@ protected:
                 info += std::string(" | ") + day;
             }
             info += " | " + std::to_string(e.macro.inputs.size()) + " inputs";
+            info += " | " + flux::Macro::clock(e.macro.duration());
+            if (e.macro.twoPlayer()) info += " | 2P";
+            for (int j = 0; j < static_cast<int>(m_library.size()); ++j) {
+                if (j != i && e.macro.sameInputs(m_library[j].macro)) {
+                    info += " | copy";
+                    break;
+                }
+            }
             auto desc = CCLabelBMFont::create(info.c_str(), "chatFont.fnt");
             desc->setAnchorPoint({0.f, .5f});
             desc->limitLabelWidth(150.f, .45f, .2f);
@@ -576,6 +588,37 @@ protected:
             }), 11);
         });
         picker->show();
+    }
+
+    // Copies every readable macro between folders. Returns how many were copied.
+    static int copyMacros(asp::fs::Path const& from, asp::fs::Path const& to, bool overwrite) {
+        auto files = file::readDirectory(from);
+        if (files.isErr()) return 0;
+        int count = 0;
+        for (auto const& path : files.unwrap()) {
+            std::string full = path.string();
+            if (!full.ends_with(".flux")) continue;
+            auto target = to / full.substr(full.find_last_of('/') + 1);
+            if (!overwrite && file::readString(target).isOk()) continue;
+            auto data = file::readString(path);
+            // A damaged file never replaces a good backup.
+            if (data.isErr() || !flux::Macro::parse(data.unwrap())) continue;
+            if (file::writeStringSafe(target, data.unwrap()).isOk()) ++count;
+        }
+        return count;
+    }
+
+    void onBackup(CCObject*) {
+        auto folder = Mod::get()->getSaveDir() / std::string("backup");
+        if (file::createDirectoryAll(folder).isErr()) return notify("FLUX: backup failed");
+        notify("FLUX: backed up " + std::to_string(copyMacros(Mod::get()->getSaveDir(), folder, true)) + " macros");
+    }
+
+    // Brings back only missing macros, so newer ones are never replaced.
+    void onRestore(CCObject*) {
+        auto folder = Mod::get()->getSaveDir() / std::string("backup");
+        int count = copyMacros(folder, Mod::get()->getSaveDir(), false);
+        notify("FLUX: restored " + std::to_string(count) + " missing macros");
     }
 
     void onResetButton(CCObject*) {
