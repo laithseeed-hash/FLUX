@@ -42,6 +42,27 @@ struct Bot {
     std::vector<flux::Input> repressed; // presses the game re-applies during a reset
 } bot;
 
+// Movement values the game's own checkpoints can lose.
+struct PlayerState {
+    double yVelocity = 0, xVelocity = 0;
+    float rotationSpeed = 0, rotation = 0;
+    bool onGround = false;
+};
+
+PlayerState capture(PlayerObject* p) {
+    if (!p) return {};
+    return {p->m_yVelocity, p->m_platformerXVelocity, p->m_rotationSpeed, p->getRotation(), p->m_isOnGround};
+}
+
+void restore(PlayerObject* p, PlayerState const& s) {
+    if (!p) return;
+    p->m_yVelocity = s.yVelocity;
+    p->m_platformerXVelocity = s.xVelocity;
+    p->m_rotationSpeed = s.rotationSpeed;
+    p->setRotation(s.rotation);
+    p->m_isOnGround = s.onGround;
+}
+
 void notify(std::string const& text) {
     Notification::create(text)->show();
 }
@@ -221,6 +242,7 @@ class $modify(GJBaseGameLayer) {
 class $modify(PlayLayer) {
     struct Fields {
         bool drewHitboxes = false;
+        std::map<CheckpointObject*, std::array<PlayerState, 2>> states;
     };
 
     bool init(GJGameLevel* level, bool dontCreateObjects) {
@@ -243,6 +265,12 @@ class $modify(PlayLayer) {
 
         // Checkpoints restore the tick counter, so this covers practice mode too.
         uint32_t tick = m_gameState.m_currentProgress;
+        if (tick == 0 && bot.mode != Mode::Idle && flux::get("seedlock")) {
+            if (!bot.macro.seed && bot.mode == Mode::Recording) {
+                bot.macro.seed = static_cast<uint64_t>(std::time(nullptr));
+            }
+            if (bot.macro.seed) GameToolbox::fast_srand(bot.macro.seed);
+        }
         if (tick == 0) bot.tainted = bot.noclipped = false; // checkpoints keep the marks
         if (bot.mode == Mode::Recording) {
             bot.macro.rewind(tick);
@@ -280,6 +308,20 @@ class $modify(PlayLayer) {
         } else {
             m_debugDrawNode->clear();
         }
+    }
+
+    void storeCheckpoint(CheckpointObject* checkpoint) {
+        m_fields->states[checkpoint] = {capture(m_player1), capture(m_player2)};
+        PlayLayer::storeCheckpoint(checkpoint);
+    }
+
+    void loadFromCheckpoint(CheckpointObject* checkpoint) {
+        PlayLayer::loadFromCheckpoint(checkpoint);
+        if (bot.mode == Mode::Idle || !flux::get("practicefix")) return;
+        auto it = m_fields->states.find(checkpoint);
+        if (it == m_fields->states.end()) return;
+        restore(m_player1, it->second[0]);
+        restore(m_player2, it->second[1]);
     }
 
     void levelComplete() {

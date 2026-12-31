@@ -46,6 +46,8 @@ inline constexpr Setting SETTINGS[] = {
     {4, "pitch", "Audio follows speed", 1, 0, 1, 1, "Music matches the game speed"},
     {4, "hitbox", "Show hitboxes", 0, 0, 1, 1, "Practice aid. These runs never count"},
     {4, "framestep", "Frame step (beta)", 0, 0, 1, 1, "Freeze and advance tick by tick"},
+    {4, "practicefix", "Practice fix", 1, 0, 1, 1, "Restores speed at checkpoints"},
+    {4, "seedlock", "Lock random seed", 1, 0, 1, 1, "Same random triggers on replay"},
 };
 
 // Cached so per-frame code never touches the save file's JSON.

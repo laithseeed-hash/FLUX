@@ -37,6 +37,7 @@ class Macro {
 public:
     std::string level; // level it was recorded on
     bool favorite = false;
+    uint64_t seed = 0; // random seed locked while recording, 0 = none
     std::vector<Input> inputs;
     std::string name;
     long long date = 0; // unix seconds, 0 = unknown (old files)
@@ -156,6 +157,7 @@ public:
         out << "FLUX2\nname " << name << "\ndate " << date << '\n';
         if (!level.empty()) out << "level " << level << '\n';
         if (favorite) out << "fav 1\n";
+        if (seed) out << "seed " << seed << '\n';
         for (auto const& in : inputs) {
             out << in.tick << ' ' << in.button << ' ' << in.player1 << ' ' << in.down;
             if (in.placed) out << ' ' << in.x << ' ' << in.y;
@@ -182,6 +184,10 @@ public:
             std::getline(in, line);
             if (line.rfind("level ", 0) == 0) macro.level = line.substr(6);
             else if (line == "fav 1") macro.favorite = true;
+            else if (line.rfind("seed ", 0) == 0) {
+                std::istringstream row(line.substr(5));
+                if (!(row >> macro.seed)) return std::nullopt;
+            }
             else return std::nullopt;
         }
         uint32_t last = 0;
