@@ -16,6 +16,11 @@ int main() {
     assert(m.inputs.size() == 4 && m.inputs.back().tick == 25 && !m.inputs.back().down);
     m.rewind(0);
     assert(m.inputs.empty());
+    Macro h; // hold across a checkpoint
+    h.add({10, 1, true, true});
+    h.add({50, 1, true, false});
+    assert(h.heldAt(30).size() == 1 && h.heldAt(30)[0].tick == 30 && h.heldAt(30)[0].down);
+    assert(h.heldAt(10).empty() && h.heldAt(60).empty());
     assert(!Macro::parse("garbage"));
     auto old = Macro::parse("FLUX1\n3 1 1 1\n");
     assert(old && old->name.empty() && !old->inputs[0].placed);

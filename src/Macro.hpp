@@ -129,6 +129,20 @@ public:
         }
     }
 
+    // Buttons already held going into `tick`, as presses at that tick.
+    std::vector<Input> heldAt(uint32_t tick) const {
+        std::map<std::pair<int, bool>, bool> held;
+        for (auto const& in : inputs) {
+            if (in.tick >= tick) break;
+            held[{in.button, in.player1}] = in.down;
+        }
+        std::vector<Input> out;
+        for (auto const& [key, down] : held) {
+            if (down) out.push_back({tick, key.first, key.second, true});
+        }
+        return out;
+    }
+
     // Index of the first input at or after `tick`.
     size_t seek(uint32_t tick) const {
         size_t i = 0;

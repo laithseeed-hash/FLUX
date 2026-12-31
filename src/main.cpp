@@ -39,6 +39,7 @@ struct Bot {
     bool noclipped = false; // this attempt used noclip, so it can never count
     cocos2d::CCPoint at[2]; // player positions when this physics step began
     int steps = 0;          // frame-step requests waiting
+    std::vector<flux::Input> repressed; // presses the game re-applies during a reset
 } bot;
 
 void notify(std::string const& text) {
@@ -180,6 +181,10 @@ class $modify(GJBaseGameLayer) {
                 bot.unsaved = true;
             }
         }
+        if (ours && bot.resetting && bot.mode == Mode::Recording) {
+            std::erase_if(bot.repressed, [&](auto const& in) { return in.button == button && in.player1 == isPlayer1; });
+            if (down) bot.repressed.push_back({0, button, isPlayer1, true});
+        }
         GJBaseGameLayer::handleButton(down, button, isPlayer1);
         if (ours && down && !bot.resetting) flux::onClick(this, isPlayer1);
     }
@@ -230,6 +235,7 @@ class $modify(PlayLayer) {
     }
 
     void resetLevel() {
+        bot.repressed.clear();
         bot.resetting = true;
         PlayLayer::resetLevel();
         bot.resetting = false;
@@ -238,8 +244,21 @@ class $modify(PlayLayer) {
         // Checkpoints restore the tick counter, so this covers practice mode too.
         uint32_t tick = m_gameState.m_currentProgress;
         if (tick == 0) bot.tainted = bot.noclipped = false; // checkpoints keep the marks
-        if (bot.mode == Mode::Recording) bot.macro.rewind(tick);
-        if (bot.mode == Mode::Playing) bot.next = bot.macro.seek(tick);
+        if (bot.mode == Mode::Recording) {
+            bot.macro.rewind(tick);
+            // Still holding through the respawn: record the press again.
+            for (auto in : bot.repressed) {
+                in.tick = tick;
+                bot.macro.add(in);
+            }
+        }
+        if (bot.mode == Mode::Playing) {
+            bot.next = bot.macro.seek(tick);
+            // A checkpoint inside a hold needs that button pressed again.
+            bot.injecting = true;
+            for (auto const& in : bot.macro.heldAt(tick)) this->handleButton(true, in.button, in.player1);
+            bot.injecting = false;
+        }
     }
 
     // Also runs when the app loses focus, just before Android might close it.
