@@ -44,6 +44,7 @@ inline constexpr Setting SETTINGS[] = {
     {4, "safe", "Safe mode", 1, 0, 1, 1, "No progress on replays or speed hack"},
     {4, "noclip", "Noclip (testing)", 0, 0, 1, 1, "No deaths. These runs never count"},
     {4, "pitch", "Audio follows speed", 1, 0, 1, 1, "Music matches the game speed"},
+    {4, "hitbox", "Show hitboxes", 0, 0, 1, 1, "Practice aid. These runs never count"},
 };
 
 // Cached so per-frame code never touches the save file's JSON.

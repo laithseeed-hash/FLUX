@@ -321,7 +321,32 @@ protected:
         if (bot.macro.date == macro->date) bot.macro.name = value;
     }
 
+    static void importReplays() {
+        auto files = file::readDirectory(Mod::get()->getSaveDir());
+        if (files.isErr()) return;
+        for (auto const& path : files.unwrap()) {
+            std::string full = path.string();
+            if (!full.ends_with(".gdr2") || file::readString(full + ".done").isOk()) continue;
+            auto bytes = file::readBinary(path);
+            if (bytes.isErr()) continue;
+            auto data = bytes.unwrap();
+            std::string error;
+            auto macro = flux::fromGdr(data, error);
+            auto base = full.substr(0, full.size() - 5);
+            if (macro) {
+                macro->name = base.substr(base.find_last_of('/') + 1);
+                macro->date = static_cast<long long>(std::time(nullptr));
+                if (file::writeStringSafe(base + "-imported.flux", macro->serialize()).isErr()) continue;
+                notify("FLUX: replay imported (timing may differ)");
+            } else {
+                notify("FLUX import: " + error);
+            }
+            (void)file::writeStringSafe(full + ".done", "1"); // the original stays as it was
+        }
+    }
+
     void scan() {
+        importReplays();
         m_library.clear();
         auto files = file::readDirectory(Mod::get()->getSaveDir());
         if (files.isErr()) return notify("FLUX: could not read the library");

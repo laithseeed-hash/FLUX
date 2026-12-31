@@ -14,7 +14,7 @@ protected:
     float m_touchFrom = 0.f;
     bool m_onCanvas = false, m_dragged = false, m_dirty = false;
 
-    enum Action { PREV, NEXT, ADD, ZOOM_OUT, ZOOM_IN, START_BACK, START_ON, SHORTER, LONGER, REMOVE, UNDO, REDO, REVERT, SAVE };
+    enum Action { PREV, NEXT, ADD, ZOOM_OUT, ZOOM_IN, START_BACK, START_ON, SHORTER, LONGER, REMOVE, UNDO, REDO, REVERT, EXPORT, SAVE };
 
     bool setupTimeline() {
         if (!Popup::init(440.f, 270.f)) return false;
@@ -31,7 +31,7 @@ protected:
 
         this->row({"< Press", "Press >", "Add", "Zoom -", "Zoom +"}, PREV, 104.f);
         this->row({"Start -", "Start +", "Shorter", "Longer", "Delete"}, START_BACK, 66.f);
-        this->row({"Undo", "Redo", "Revert", "Save"}, UNDO, 28.f);
+        this->row({"Undo", "Redo", "Revert", "Export", "Save"}, UNDO, 28.f);
         this->refresh();
         return true;
     }
@@ -151,6 +151,15 @@ protected:
         this->refresh();
     }
 
+    void exportReplay() {
+        std::string base = m_path.string();
+        base.resize(base.size() - 5); // drop ".flux"
+        auto data = flux::toGdr(m_macro);
+        if (!data || file::writeBinary(base + ".gdr2", *data).isErr()) return notify("FLUX: export FAILED");
+        (void)file::writeStringSafe(base + ".gdr2.done", "1"); // don't import our own export
+        FLAlertLayer::create("FLUX", "Exported to " + base + ".gdr2", "OK")->show();
+    }
+
     // Keeps the very first version next to the macro before overwriting it.
     void save() {
         auto backup = m_path.string() + ".orig";
@@ -192,6 +201,7 @@ protected:
             case UNDO: return this->step(m_undo, m_redo);
             case REDO: return this->step(m_redo, m_undo);
             case REVERT: return this->revert();
+            case EXPORT: return this->exportReplay();
             case SAVE: return this->save();
         }
         this->paint();

@@ -14,6 +14,7 @@
 #include <optional>
 
 #include "Macro.hpp"
+#include "Gdr.hpp"
 #include "Settings.hpp"
 #include "Effects.hpp"
 
@@ -196,6 +197,10 @@ class $modify(GJBaseGameLayer) {
 };
 
 class $modify(PlayLayer) {
+    struct Fields {
+        bool drewHitboxes = false;
+    };
+
     bool init(GJGameLevel* level, bool dontCreateObjects) {
         bot = {};
         flux::clicks().clear();
@@ -224,6 +229,21 @@ class $modify(PlayLayer) {
     void pauseGame(bool unfocused) {
         writeRecovery(this);
         PlayLayer::pauseGame(unfocused);
+    }
+
+    void postUpdate(float dt) {
+        PlayLayer::postUpdate(dt);
+        bool show = flux::get("hitbox");
+        if (!m_debugDrawNode || (!show && !m_fields->drewHitboxes)) return;
+        m_fields->drewHitboxes = show;
+        m_isDebugDrawEnabled = show;
+        m_debugDrawNode->setVisible(show);
+        if (show) {
+            bot.noclipped = true; // same rule as noclip: never counts
+            this->updateDebugDraw();
+        } else {
+            m_debugDrawNode->clear();
+        }
     }
 
     void levelComplete() {

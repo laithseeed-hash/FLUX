@@ -25,3 +25,12 @@ endif()
 add_subdirectory($ENV{GEODE_SDK} ${CMAKE_CURRENT_BINARY_DIR}/geode)
 
 setup_geode_mod(${PROJECT_NAME})
+
+# Shared replay format (.gdr2), pinned to one commit.
+CPMAddPackage(
+    NAME libGDR
+    GITHUB_REPOSITORY maxnut/GDReplayFormat
+    GIT_TAG a55d2bf7db6302499d5c26e7e228eefd6a8636dd
+    OPTIONS "LIBGDR_BUILD_TESTS OFF"
+)
+target_link_libraries(${PROJECT_NAME} libGDR)
