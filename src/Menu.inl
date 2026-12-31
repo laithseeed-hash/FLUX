@@ -104,6 +104,7 @@ protected:
     std::vector<Row> m_rows;
     struct Entry { asp::fs::Path path; std::string file; flux::Macro macro; };
     std::vector<Entry> m_library;
+    bool m_thisLevel = false;
     TextInput* m_name = nullptr;
     CCLabelBMFont* m_info = nullptr;
     Box* m_border = nullptr;
@@ -372,6 +373,8 @@ protected:
         std::vector<int> found;
         for (int i = 0; i < static_cast<int>(m_library.size()); ++i) {
             auto const& e = m_library[i];
+            auto pl = PlayLayer::get();
+            if (m_thisLevel && pl && e.macro.level != std::string(pl->m_level->m_levelName)) continue;
             if (lower(e.macro.name + " " + e.macro.level + " " + e.file).find(m_query) != std::string::npos) {
                 found.push_back(i);
             }
@@ -425,7 +428,16 @@ protected:
         }
         char const* sorts[] = {"Newest", "Name", "Inputs"};
         this->enter(this->pill(sorts[std::clamp(sort, 0, 2)], 76.f, 26.f, OFF_COLOR, {144.f, 34.f}, menu_selector(FluxMenu::onSort), 0));
+        if (PlayLayer::get()) {
+            this->enter(this->pill(m_thisLevel ? "This level" : "All levels", 76.f, 26.f, OFF_COLOR, {388.f, 34.f}, menu_selector(FluxMenu::onFilter), 0));
+        }
         m_color = {0, 0, 0};
+    }
+
+    void onFilter(CCObject*) {
+        m_thisLevel = !m_thisLevel;
+        m_list = 0;
+        this->later();
     }
 
     // Rebuild next frame, so a button is never removed inside its own tap.
@@ -812,6 +824,67 @@ public:
     }
 };
 
+class StepButtons : public CCLayer {
+    CCNode* m_one = nullptr;
+    CCNode* m_ten = nullptr;
+    int m_held = 0;
+
+    static CCNode* make(char const* label) {
+        auto node = CCNode::create();
+        box(node, 76.f, 34.f, {48, 52, 80}, 210, {0.f, 0.f});
+        text(node, label, .4f, {0.f, 1.f});
+        return node;
+    }
+
+    // How many ticks the button under the finger asks for, or 0.
+    int hit(CCTouch* touch) {
+        auto p = this->convertTouchToNodeSpace(touch);
+        auto over = [p](CCNode* n) {
+            return std::abs(p.x - n->getPositionX()) <= 38.f && std::abs(p.y - n->getPositionY()) <= 17.f;
+        };
+        return over(m_one) ? 1 : over(m_ten) ? 10 : 0;
+    }
+
+public:
+    static StepButtons* create() {
+        auto ret = new StepButtons();
+        ret->init();
+        ret->autorelease();
+        ret->m_one = make("Step");
+        ret->m_ten = make("x10");
+        ret->addChild(ret->m_one);
+        ret->addChild(ret->m_ten);
+        ret->setTouchEnabled(true);
+        ret->scheduleUpdate();
+        return ret;
+    }
+
+    void update(float) override {
+        auto pl = PlayLayer::get();
+        bool show = pl && !pl->m_isPaused && flux::get("framestep") && !menuOpen;
+        this->setVisible(show);
+        if (!show) bot.steps = 0;
+        // Top center stays clear of the platformer controls.
+        auto size = CCDirector::sharedDirector()->getWinSize();
+        m_one->setPosition({size.width / 2 - 42.f, size.height - 40.f});
+        m_ten->setPosition({size.width / 2 + 42.f, size.height - 40.f});
+    }
+
+    void registerWithTouchDispatcher() override {
+        CCDirector::sharedDirector()->getTouchDispatcher()->addTargetedDelegate(this, -601, true);
+    }
+
+    bool ccTouchBegan(CCTouch* touch, CCEvent*) override {
+        if (!this->isVisible()) return false;
+        m_held = this->hit(touch);
+        return m_held > 0; // other touches reach the game as jumps
+    }
+
+    void ccTouchEnded(CCTouch* touch, CCEvent*) override {
+        if (this->hit(touch) == m_held) bot.steps += m_held;
+    }
+};
+
 class $modify(PauseLayer) {
     void onQuit(CCObject* sender) {
         if (!pending()) return PauseLayer::onQuit(sender);
@@ -832,6 +905,11 @@ class $modify(MenuLayer) {
             auto button = FloatingButton::create();
             button->setID("button"_spr);
             overlay->addChild(button);
+        }
+        if (!overlay->getChildByID("steps"_spr)) {
+            auto steps = StepButtons::create();
+            steps->setID("steps"_spr);
+            overlay->addChild(steps);
         }
         return true;
     }

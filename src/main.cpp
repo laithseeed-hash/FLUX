@@ -38,6 +38,7 @@ struct Bot {
     bool tainted = false;
     bool noclipped = false; // this attempt used noclip, so it can never count
     cocos2d::CCPoint at[2]; // player positions when this physics step began
+    int steps = 0;          // frame-step requests waiting
 } bot;
 
 void notify(std::string const& text) {
@@ -144,6 +145,22 @@ Load load(PlayLayer* pl) {
 }
 
 class $modify(GJBaseGameLayer) {
+    // Frame step: hold the level still until a step is asked for.
+    void update(float dt) {
+        auto pl = PlayLayer::get();
+        bool frozen = pl && static_cast<GJBaseGameLayer*>(pl) == this && flux::get("framestep")
+            && !pl->m_hasCompletedLevel && m_player1 && !m_player1->m_isDead;
+        if (!frozen) return GJBaseGameLayer::update(dt);
+        bot.noclipped = true; // stepped runs never count
+        if (bot.steps <= 0) return;
+        --bot.steps;
+        // One tick is 1/240 s; rounding can need a second call to get there.
+        auto before = m_gameState.m_currentProgress;
+        for (int i = 0; i < 3 && m_gameState.m_currentProgress == before; ++i) {
+            GJBaseGameLayer::update(1.f / 240.f);
+        }
+    }
+
     void handleButton(bool down, int button, bool isPlayer1) {
         bool ours = PlayLayer::get() && static_cast<GJBaseGameLayer*>(PlayLayer::get()) == this;
         if (ours && !bot.resetting) {
