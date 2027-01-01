@@ -40,6 +40,10 @@ struct Bot {
     bool noclipped = false; // this attempt used noclip, so it can never count
     cocos2d::CCPoint at[2]; // player positions when this physics step began
     int steps = 0;          // frame-step requests waiting
+    int liveTicks = 0, hitTicks = 0, deaths = 0; // noclip accuracy
+    bool touching = false, wasTouching = false;
+    bool autoHeld = false;
+    bool mirroring = false;
     std::vector<flux::Input> repressed; // presses the game re-applies during a reset
 } bot;
 
@@ -210,6 +214,12 @@ class $modify(GJBaseGameLayer) {
         }
         GJBaseGameLayer::handleButton(down, button, isPlayer1);
         if (ours && down && !bot.resetting) flux::onClick(this, isPlayer1);
+        if (ours && !bot.mirroring && !bot.resetting && bot.mode != Mode::Playing
+            && m_level && m_level->m_twoPlayerMode && flux::get("mirror")) {
+            bot.mirroring = true;
+            this->handleButton(down, button, !isPlayer1);
+            bot.mirroring = false;
+        }
     }
 
     void processCommands(float dt, bool isHalfTick, bool isLastTick) {
@@ -222,15 +232,38 @@ class $modify(GJBaseGameLayer) {
         bot.inStep = true;
         if (m_player1) bot.at[0] = m_player1->getPosition();
         if (m_player2) bot.at[1] = m_player2->getPosition();
+
+        // Count the previous tick for noclip accuracy.
+        if (flux::get("noclip")) {
+            ++bot.liveTicks;
+            bot.hitTicks += bot.touching;
+            bot.deaths += bot.touching && !bot.wasTouching;
+        }
+        bot.wasTouching = bot.touching;
+        bot.touching = false;
+
+        bool autoOn = flux::get("autoclick") && bot.mode != Mode::Playing;
+        if (autoOn) bot.noclipped = true; // testing aid, never counts
+        uint32_t gap = static_cast<uint32_t>(flux::get("autoevery"));
+        bool hold = autoOn && bot.stepTick % gap < gap / 2;
+        if (hold != bot.autoHeld) {
+            bot.autoHeld = hold;
+            this->handleButton(hold, 1, true);
+        }
         if (bot.mode == Mode::Playing) {
             auto const& inputs = bot.macro.inputs;
             bot.injecting = true;
-            while (bot.next < inputs.size() && inputs[bot.next].tick <= bot.stepTick) {
+            long long offset = flux::get("offset");
+            while (bot.next < inputs.size() && inputs[bot.next].tick + offset <= bot.stepTick) {
                 auto const in = inputs[bot.next++];
                 auto pos = bot.at[in.player1 ? 0 : 1];
                 if (!bot.warned && in.tick == bot.stepTick && in.driftedFrom(pos.x, pos.y)) {
                     bot.warned = true;
                     notify("FLUX: playback drifted at input " + std::to_string(bot.next));
+                }
+                auto player = in.player1 ? m_player1 : m_player2;
+                if (flux::get("inputfix") && !offset && in.placed && in.tick == bot.stepTick && player) {
+                    player->setPosition(cocos2d::CCPoint{in.x, in.y});
                 }
                 this->handleButton(in.down, in.button, in.player1);
             }
@@ -259,6 +292,17 @@ class $modify(PlayLayer) {
             auto pl = PlayLayer::get();
             uint32_t at = pl ? pl->m_gameState.m_currentProgress : 0;
             return std::pair<uint32_t, uint32_t>{at, bot.macro.duration()};
+        }, [] {
+            std::string text;
+            auto pl = PlayLayer::get();
+            if (pl && flux::get("frame")) {
+                text += "Tick " + std::to_string(pl->m_gameState.m_currentProgress) + "\n";
+            }
+            if (flux::get("noclip") && flux::get("accuracy") && bot.liveTicks > 0) {
+                double clean = 100.0 * (bot.liveTicks - bot.hitTicks) / bot.liveTicks;
+                text += fmt::format("Accuracy {:.1f}%  Deaths {}\n", clean, bot.deaths);
+            }
+            return text;
         }), 1000);
         return true;
     }
@@ -266,6 +310,8 @@ class $modify(PlayLayer) {
     void resetLevel() {
         m_fields->restarting = false;
         bot.repressed.clear();
+        bot.autoHeld = false;
+        bot.touching = bot.wasTouching = false;
         bot.resetting = true;
         PlayLayer::resetLevel();
         bot.resetting = false;
@@ -279,6 +325,7 @@ class $modify(PlayLayer) {
             }
             if (bot.macro.seed) GameToolbox::fast_srand(bot.macro.seed);
         }
+        if (tick == 0) bot.liveTicks = bot.hitTicks = bot.deaths = 0;
         if (tick == 0) bot.tainted = bot.noclipped = false; // checkpoints keep the marks
         if (bot.mode == Mode::Recording) {
             bot.macro.rewind(tick);
@@ -289,10 +336,11 @@ class $modify(PlayLayer) {
             }
         }
         if (bot.mode == Mode::Playing) {
-            bot.next = bot.macro.seek(tick);
+            auto from = static_cast<uint32_t>(std::max(0ll, static_cast<long long>(tick) - flux::get("offset")));
+            bot.next = bot.macro.seek(from);
             // A checkpoint inside a hold needs that button pressed again.
             bot.injecting = true;
-            for (auto const& in : bot.macro.heldAt(tick)) this->handleButton(true, in.button, in.player1);
+            for (auto const& in : bot.macro.heldAt(from)) this->handleButton(true, in.button, in.player1);
             bot.injecting = false;
         }
     }
@@ -355,6 +403,7 @@ class $modify(PlayLayer) {
         // The anticheat spike must still "kill", or the game flags the attempt.
         if (object != m_anticheatSpike && flux::get("noclip")) {
             bot.noclipped = true;
+            bot.touching = true;
             return;
         }
         bool testMode = m_isTestMode;

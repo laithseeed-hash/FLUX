@@ -14,7 +14,7 @@ protected:
     float m_touchFrom = 0.f;
     bool m_onCanvas = false, m_dragged = false, m_dirty = false;
 
-    enum Action { PREV, NEXT, ADD, ZOOM_OUT, ZOOM_IN, START_BACK, START_ON, SHORTER, LONGER, REMOVE, UNDO, REDO, REVERT, EXPORT, SAVE };
+    enum Action { PREV, NEXT, ADD, ZOOM_OUT, ZOOM_IN, START_BACK, START_ON, SHORTER, LONGER, REMOVE, TRIM, UNDO, REDO, REVERT, EXPORT, SAVE };
 
     bool setupTimeline() {
         if (!Popup::init(440.f, 270.f)) return false;
@@ -41,7 +41,7 @@ protected:
         m_info = text(m_mainLayer, "", .3f, {220.f, 134.f});
 
         this->row({"< Press", "Press >", "Add", "Zoom -", "Zoom +"}, PREV, 104.f);
-        this->row({"Start -", "Start +", "Shorter", "Longer", "Delete"}, START_BACK, 66.f);
+        this->row({"Start -", "Start +", "Shorter", "Longer", "Delete", "Trim"}, START_BACK, 66.f);
         this->row({"Undo", "Redo", "Revert", "Export", "Save"}, UNDO, 28.f);
         this->refresh();
         return true;
@@ -208,6 +208,11 @@ protected:
                 if (m_presses.empty()) return;
                 this->remember();
                 m_macro.erase(m_presses[m_selected].down);
+                return this->refresh();
+            case TRIM: // cut everything from the selected press onwards
+                if (m_presses.empty()) return;
+                this->remember();
+                m_macro.rewind(startOf(m_selected));
                 return this->refresh();
             case UNDO: return this->step(m_undo, m_redo);
             case REDO: return this->step(m_redo, m_undo);

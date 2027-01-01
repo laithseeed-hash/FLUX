@@ -418,6 +418,7 @@ protected:
             }
             info += " | " + std::to_string(e.macro.inputs.size()) + " inputs";
             info += " | " + flux::Macro::clock(e.macro.duration());
+            info += " | " + std::to_string(e.macro.peakCps()) + " cps";
             if (!e.macro.folder.empty()) info = "[" + e.macro.folder + "] " + info;
             if (e.macro.twoPlayer()) info += " | 2P";
             for (int j = 0; j < static_cast<int>(m_library.size()); ++j) {

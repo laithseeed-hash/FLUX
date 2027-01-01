@@ -58,6 +58,19 @@ public:
             });
     }
 
+    // Most presses inside any one second.
+    int peakCps() const {
+        std::vector<uint32_t> presses;
+        size_t first = 0, best = 0;
+        for (auto const& in : inputs) {
+            if (!in.down) continue;
+            presses.push_back(in.tick);
+            while (in.tick - presses[first] >= 240) ++first;
+            best = std::max(best, presses.size() - first);
+        }
+        return static_cast<int>(best);
+    }
+
     // Ticks as m:ss, at 240 ticks per second.
     static std::string clock(uint32_t ticks) {
         uint32_t s = ticks / 240;

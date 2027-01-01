@@ -98,6 +98,8 @@ class Hud : public cocos2d::CCNode {
     std::function<std::pair<uint32_t, uint32_t>()> m_ticks; // now, macro length
     cocos2d::CCLayerColor* m_bar = nullptr;
     std::string m_badgeText;
+    std::function<std::string()> m_extra;
+    std::string m_extraText;
     cocos2d::CCLabelBMFont* m_badge = nullptr;
     cocos2d::CCLabelBMFont* m_stats = nullptr;
     float m_time = 0.f;
@@ -105,7 +107,8 @@ class Hud : public cocos2d::CCNode {
 
 public:
     static Hud* create(std::function<int()> mode, std::function<int()> inputs,
-                       std::function<std::pair<uint32_t, uint32_t>()> ticks) {
+                       std::function<std::pair<uint32_t, uint32_t>()> ticks,
+                       std::function<std::string()> extra) {
         using namespace cocos2d;
         auto ret = new Hud();
         ret->init();
@@ -124,6 +127,7 @@ public:
         ret->m_badge = make(8.f, .45f);
         ret->m_stats = make(30.f, .3f);
         ret->m_ticks = std::move(ticks);
+        ret->m_extra = std::move(extra);
         ret->m_bar = CCLayerColor::create({255, 255, 255, 255}, 0.f, 3.f);
         ret->m_bar->setPosition({8.f, size.height - 28.f});
         ret->addChild(ret->m_bar);
@@ -171,7 +175,9 @@ public:
         int count = get("inputs") ? m_inputs() : -2;
         int speed = get("speed");
         int noclip = get("noclip");
-        if (cps != m_cps || total != m_total || count != m_count || speed != m_speed || noclip != m_noclip) {
+        std::string extra = m_extra();
+        if (extra != m_extraText || cps != m_cps || total != m_total || count != m_count || speed != m_speed || noclip != m_noclip) {
+            m_extraText = extra;
             m_speed = speed;
             m_noclip = noclip;
             m_cps = cps; m_total = total; m_count = count;
@@ -181,6 +187,7 @@ public:
             if (cps >= 0) text += "CPS " + std::to_string(cps) + "\n";
             if (total >= 0) text += "Clicks " + std::to_string(total) + "\n";
             if (count >= 0) text += "Inputs " + std::to_string(count) + "\n";
+            text += extra;
             m_stats->setString(text.c_str());
         }
         m_stats->setColor(accent());

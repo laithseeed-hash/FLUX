@@ -30,6 +30,8 @@ inline constexpr Setting SETTINGS[] = {
     {2, "total", "Click counter", 0, 0, 1, 1, "Clicks this attempt"},
     {2, "inputs", "Macro input count", 0, 0, 1, 1, "Inputs in the current macro"},
     {2, "progress", "Time and progress", 1, 0, 1, 1, "Timer and playback bar"},
+    {2, "accuracy", "Noclip accuracy", 1, 0, 1, 1, "Accuracy and deaths in noclip"},
+    {2, "frame", "Tick counter", 0, 0, 1, 1, "Current physics tick"},
     {2, "opacity", "HUD opacity %", 80, 20, 100, 10, "How solid the on-screen text is"},
     {3, "theme", "Color theme", 0, 0, 11, 1, "Last one uses your own colors"},
     {3, "rainbow", "Rainbow mode", 0, 0, 1, 1, "Cycles the accent color"},
@@ -50,6 +52,11 @@ inline constexpr Setting SETTINGS[] = {
     {4, "practicefix", "Practice fix", 1, 0, 1, 1, "Restores speed at checkpoints"},
     {4, "seedlock", "Lock random seed", 1, 0, 1, 1, "Same random triggers on replay"},
     {4, "loop", "Loop playback", 0, 0, 1, 1, "Restarts when a replay finishes"},
+    {4, "inputfix", "Input fixes", 0, 0, 1, 1, "Snaps to recorded spot on presses"},
+    {4, "offset", "Playback offset", 0, -10, 10, 1, "Shifts the replay by ticks"},
+    {4, "autoclick", "Auto clicker", 0, 0, 1, 1, "Testing. These runs never count"},
+    {4, "autoevery", "Auto click gap", 24, 4, 120, 4, "Ticks between clicks"},
+    {4, "mirror", "Mirror inputs", 0, 0, 1, 1, "2-player levels: one tap, both move"},
 };
 
 // Cached so per-frame code never touches the save file's JSON.

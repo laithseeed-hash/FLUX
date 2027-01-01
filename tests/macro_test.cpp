@@ -28,6 +28,9 @@ int main() {
     assert(d.duration() == 480 && !d.twoPlayer() && d.sameInputs(d2));
     d2.add({500, 1, false, true});
     assert(d2.twoPlayer() && !d.sameInputs(d2));
+    Macro fast;
+    for (uint32_t t : {0u, 100u, 200u, 239u, 240u, 900u}) fast.add({t, 1, true, true});
+    assert(fast.peakCps() == 4 && Macro{}.peakCps() == 0);
     assert(!Macro::parse("garbage"));
     auto old = Macro::parse("FLUX1\n3 1 1 1\n");
     assert(old && old->name.empty() && !old->inputs[0].placed);
