@@ -8,7 +8,7 @@ Tap the floating FLUX button, or the one on the pause screen.
 - **Library**: search, sort, folders, favorite, copy to a level, backup, and `.gdr2` import and export. Macro files are `.flux` files in the mod's save folder.
 - **Editor**: move, resize, add and delete presses, with undo and revert.
 - **Safety**: overwrite prompts, recovery copy on pause, safe mode for replays and speed changes.
-- **Bot tools**: input fixes, playback offset, auto clicker, mirror inputs, noclip accuracy, tick counter, editor trim.
+- **Bot tools**: input fixes, playback offset, auto clicker, mirror inputs, noclip accuracy, tick counter, frame fixes, instant respawn, editor trim and splice.
 - **Extras**: themes, HUD timer, click effects, speed with matching audio, loop playback, practice fix, random seed lock, hitboxes, frame step (beta), noclip for testing (never counted).
 
 Turn off Click Between Frames while recording and playing.

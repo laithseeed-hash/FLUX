@@ -44,6 +44,7 @@ struct Bot {
     bool touching = false, wasTouching = false;
     bool autoHeld = false;
     bool mirroring = false;
+    size_t nextPoint = 0;
     std::vector<flux::Input> repressed; // presses the game re-applies during a reset
 } bot;
 
@@ -233,6 +234,21 @@ class $modify(GJBaseGameLayer) {
         if (m_player1) bot.at[0] = m_player1->getPosition();
         if (m_player2) bot.at[1] = m_player2->getPosition();
 
+        if (flux::get("framefix") && m_player1 && m_player2) {
+            auto& path = bot.macro.path;
+            if (bot.mode == Mode::Recording && (path.empty() || path.back().tick < bot.stepTick)) {
+                path.push_back({bot.stepTick, bot.at[0].x, bot.at[0].y, bot.at[1].x, bot.at[1].y});
+            }
+            if (bot.mode == Mode::Playing && !flux::get("offset")) {
+                while (bot.nextPoint < path.size() && path[bot.nextPoint].tick < bot.stepTick) ++bot.nextPoint;
+                if (bot.nextPoint < path.size() && path[bot.nextPoint].tick == bot.stepTick) {
+                    auto const& p = path[bot.nextPoint];
+                    m_player1->setPosition(cocos2d::CCPoint{p.x1, p.y1});
+                    m_player2->setPosition(cocos2d::CCPoint{p.x2, p.y2});
+                }
+            }
+        }
+
         // Count the previous tick for noclip accuracy.
         if (flux::get("noclip")) {
             ++bot.liveTicks;
@@ -310,6 +326,7 @@ class $modify(PlayLayer) {
     void resetLevel() {
         m_fields->restarting = false;
         bot.repressed.clear();
+        bot.nextPoint = 0;
         bot.autoHeld = false;
         bot.touching = bot.wasTouching = false;
         bot.resetting = true;
@@ -410,6 +427,13 @@ class $modify(PlayLayer) {
         if (bot.noclipped || (bot.tainted && flux::get("safe"))) m_isTestMode = true; // blocks new bests
         PlayLayer::destroyPlayer(player, object);
         m_isTestMode = testMode;
+        if (flux::get("respawn") && object != m_anticheatSpike && player && player->m_isDead) {
+            // Next frame, once the game has finished handling the death.
+            queueInMainThread([self = Ref<PlayLayer>(this)] {
+                auto pl = PlayLayer::get();
+                if (pl == self.data() && pl->m_player1 && pl->m_player1->m_isDead) pl->resetLevel();
+            });
+        }
     }
 
     void onQuit() {

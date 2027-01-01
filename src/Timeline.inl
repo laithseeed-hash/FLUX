@@ -14,7 +14,7 @@ protected:
     float m_touchFrom = 0.f;
     bool m_onCanvas = false, m_dragged = false, m_dirty = false;
 
-    enum Action { PREV, NEXT, ADD, ZOOM_OUT, ZOOM_IN, START_BACK, START_ON, SHORTER, LONGER, REMOVE, TRIM, UNDO, REDO, REVERT, EXPORT, SAVE };
+    enum Action { PREV, NEXT, ADD, ZOOM_OUT, ZOOM_IN, START_BACK, START_ON, SHORTER, LONGER, REMOVE, TRIM, UNDO, REDO, REVERT, SPLICE, EXPORT, SAVE };
 
     bool setupTimeline() {
         if (!Popup::init(440.f, 270.f)) return false;
@@ -42,7 +42,7 @@ protected:
 
         this->row({"< Press", "Press >", "Add", "Zoom -", "Zoom +"}, PREV, 104.f);
         this->row({"Start -", "Start +", "Shorter", "Longer", "Delete", "Trim"}, START_BACK, 66.f);
-        this->row({"Undo", "Redo", "Revert", "Export", "Save"}, UNDO, 28.f);
+        this->row({"Undo", "Redo", "Revert", "Splice", "Export", "Save"}, UNDO, 28.f);
         this->refresh();
         return true;
     }
@@ -159,7 +159,20 @@ protected:
         if (!original) return notify("FLUX: the backup is damaged");
         this->remember();
         m_macro.inputs = original->inputs;
+        m_macro.path = original->path;
         this->refresh();
+    }
+
+    // From the selected press on, take the macro in the selected slot.
+    void splice() {
+        auto pl = PlayLayer::get();
+        if (!pl || m_presses.empty()) return notify("FLUX: open a level and select a press");
+        auto other = readSlot(pl, flux::get("slot"));
+        if (!other) return notify("FLUX: the selected slot is empty");
+        this->remember();
+        m_macro.splice(*other, startOf(m_selected));
+        this->refresh();
+        notify("FLUX: spliced with the slot macro, Save to keep it");
     }
 
     void exportReplay() {
@@ -217,6 +230,7 @@ protected:
             case UNDO: return this->step(m_undo, m_redo);
             case REDO: return this->step(m_redo, m_undo);
             case REVERT: return this->revert();
+            case SPLICE: return this->splice();
             case EXPORT: return this->exportReplay();
             case SAVE: return this->save();
         }

@@ -33,8 +33,12 @@ inline uint64_t fingerprint(std::string const& data) {
     return hash;
 }
 
+// Both players' positions at the start of one tick.
+struct Point { uint32_t tick; float x1, y1, x2, y2; };
+
 class Macro {
 public:
+    std::vector<Point> path; // empty unless recorded with frame fixes
     std::string level; // level it was recorded on
     std::string folder; // library folder, empty = none
     bool favorite = false;
@@ -56,6 +60,14 @@ public:
             [](Input const& a, Input const& b) {
                 return a.tick == b.tick && a.button == b.button && a.player1 == b.player1 && a.down == b.down;
             });
+    }
+
+    // Keeps this macro before `tick` and continues with `other` from there.
+    void splice(Macro const& other, uint32_t tick) {
+        rewind(tick);
+        for (auto const& in : other.heldAt(tick)) add(in);
+        for (auto const& in : other.inputs) if (in.tick >= tick) add(in);
+        for (auto const& p : other.path) if (p.tick >= tick) path.push_back(p);
     }
 
     // Most presses inside any one second.
@@ -149,12 +161,14 @@ public:
 
     // After an edit the recorded path is stale, so drift checks skip it.
     void forgetPositions(uint32_t from) {
+        while (!path.empty() && path.back().tick >= from) path.pop_back();
         for (auto& in : inputs) if (in.tick >= from) in.placed = false;
     }
 
     // Drop everything from `tick` onwards (death / checkpoint respawn) and
     // release any button the remaining inputs would leave stuck down.
     void rewind(uint32_t tick) {
+        while (!path.empty() && path.back().tick >= tick) path.pop_back();
         while (!inputs.empty() && inputs.back().tick >= tick) inputs.pop_back();
         std::map<std::pair<int, bool>, bool> held;
         for (auto const& in : inputs) held[{in.button, in.player1}] = in.down;
@@ -197,6 +211,9 @@ public:
             if (in.placed) out << ' ' << in.x << ' ' << in.y;
             out << '\n';
         }
+        for (auto const& p : path) {
+            out << "p " << p.tick << ' ' << p.x1 << ' ' << p.y1 << ' ' << p.x2 << ' ' << p.y2 << '\n';
+        }
         return out.str();
     }
 
@@ -228,6 +245,14 @@ public:
         uint32_t last = 0;
         while (std::getline(in, line)) {
             std::istringstream row(line);
+            if (line.rfind("p ", 0) == 0) {
+                Point p{};
+                row.ignore(2);
+                if (!(row >> p.tick >> p.x1 >> p.y1 >> p.x2 >> p.y2)) return std::nullopt;
+                if (!macro.path.empty() && p.tick <= macro.path.back().tick) return std::nullopt;
+                macro.path.push_back(p);
+                continue;
+            }
             Input i;
             if (!(row >> i.tick >> i.button >> i.player1 >> i.down)) return std::nullopt;
             if (i.tick < last || i.button < 1 || i.button > 3) return std::nullopt;

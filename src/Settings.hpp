@@ -57,6 +57,8 @@ inline constexpr Setting SETTINGS[] = {
     {4, "autoclick", "Auto clicker", 0, 0, 1, 1, "Testing. These runs never count"},
     {4, "autoevery", "Auto click gap", 24, 4, 120, 4, "Ticks between clicks"},
     {4, "mirror", "Mirror inputs", 0, 0, 1, 1, "2-player levels: one tap, both move"},
+    {4, "framefix", "Frame fixes", 0, 0, 1, 1, "Records and restores every tick"},
+    {4, "respawn", "Instant respawn", 0, 0, 1, 1, "Skips the wait after dying"},
 };
 
 // Cached so per-frame code never touches the save file's JSON.

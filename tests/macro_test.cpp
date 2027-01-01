@@ -31,6 +31,18 @@ int main() {
     Macro fast;
     for (uint32_t t : {0u, 100u, 200u, 239u, 240u, 900u}) fast.add({t, 1, true, true});
     assert(fast.peakCps() == 4 && Macro{}.peakCps() == 0);
+    Macro first, second;
+    first.add({10, 1, true, true});
+    first.add({20, 1, true, false});
+    first.path = {{5, 1.f, 2.f, 3.f, 4.f}, {50, 1.f, 2.f, 3.f, 4.f}};
+    second.add({30, 1, true, true});
+    second.add({60, 1, true, false});
+    second.path = {{45, 9.f, 9.f, 9.f, 9.f}};
+    first.splice(second, 40);
+    assert(first.inputs.size() == 4 && first.inputs[2].tick == 40 && first.inputs[2].down);
+    assert(first.path.size() == 2 && first.path[1].x1 == 9.f);
+    auto spliced = Macro::parse(first.serialize());
+    assert(spliced && spliced->inputs.size() == 4 && spliced->path.size() == 2);
     assert(!Macro::parse("garbage"));
     auto old = Macro::parse("FLUX1\n3 1 1 1\n");
     assert(old && old->name.empty() && !old->inputs[0].placed);
