@@ -4,6 +4,7 @@
 #include <Geode/ui/OverlayManager.hpp>
 #include <Geode/modify/PauseLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
+#include <Geode/modify/PlayerObject.hpp>
 #include <Geode/utils/file.hpp>
 #include <Geode/ui/ColorPickPopup.hpp>
 #include <asp/fs.hpp>
@@ -16,6 +17,7 @@
 
 #include "Macro.hpp"
 #include "Gdr.hpp"
+#include "Gdr1.hpp"
 #include "Settings.hpp"
 #include "Effects.hpp"
 
@@ -294,6 +296,8 @@ class $modify(PlayLayer) {
     struct Fields {
         bool drewHitboxes = false;
         bool restarting = false;
+        CCDrawNode* trail = nullptr;
+        int trailSize = 0;
         std::map<CheckpointObject*, std::array<PlayerState, 2>> states;
     };
 
@@ -325,6 +329,10 @@ class $modify(PlayLayer) {
 
     void resetLevel() {
         m_fields->restarting = false;
+        if (m_fields->trail) {
+            m_fields->trail->clear();
+            m_fields->trailSize = 0;
+        }
         bot.repressed.clear();
         bot.nextPoint = 0;
         bot.autoHeld = false;
@@ -368,8 +376,28 @@ class $modify(PlayLayer) {
         PlayLayer::pauseGame(unfocused);
     }
 
+    // Leaves an outline where the player's hitbox has been.
+    void drawTrail() {
+        bool on = flux::get("trail") && flux::get("hitbox") && m_player1 && m_objectLayer;
+        if (!on && !m_fields->trail) return;
+        if (!m_fields->trail) {
+            m_fields->trail = CCDrawNode::create();
+            m_objectLayer->addChild(m_fields->trail, 1000);
+        }
+        if (!on || ++m_fields->trailSize > 1500) {
+            m_fields->trail->clear();
+            m_fields->trailSize = 0;
+            if (!on) return;
+        }
+        auto box = m_player1->getObjectRect();
+        CCPoint corners[] = {{box.getMinX(), box.getMinY()}, {box.getMaxX(), box.getMinY()},
+                             {box.getMaxX(), box.getMaxY()}, {box.getMinX(), box.getMaxY()}};
+        m_fields->trail->drawPolygon(corners, 4, {0.f, 0.f, 0.f, 0.f}, .4f, {1.f, 1.f, 1.f, .45f});
+    }
+
     void postUpdate(float dt) {
         PlayLayer::postUpdate(dt);
+        this->drawTrail();
         bool show = flux::get("hitbox");
         if (!m_debugDrawNode || (!show && !m_fields->drewHitboxes)) return;
         m_fields->drewHitboxes = show;
@@ -444,6 +472,15 @@ class $modify(PlayLayer) {
 };
 
 #include "Menu.inl"
+
+class $modify(PlayerObject) {
+    void playDeathEffect() {
+        if (!PlayLayer::get() || !flux::get("nodeath")) PlayerObject::playDeathEffect();
+    }
+    void playSpawnEffect() {
+        if (!PlayLayer::get() || !flux::get("noflash")) PlayerObject::playSpawnEffect();
+    }
+};
 
 class $modify(CCScheduler) {
     void update(float dt) {

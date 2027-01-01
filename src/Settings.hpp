@@ -23,6 +23,8 @@ inline constexpr Setting SETTINGS[] = {
     {1, "size", "Particle size", 5, 2, 14, 1, "How big each spark is"},
     {1, "spread", "Particle spread", 40, 10, 100, 10, "How far sparks fly"},
     {1, "ring", "Click shockwave", 1, 0, 1, 1, "Ring burst on each tap"},
+    {1, "nodeath", "Hide death effect", 0, 0, 1, 1, "No explosion when you die"},
+    {1, "noflash", "Hide respawn flash", 0, 0, 1, 1, "No flash when you respawn"},
     {1, "lowlag", "Low lag (no effects)", 0, 0, 1, 1, "Turns tap effects off"},
     {2, "badge", "REC / PLAY badge", 1, 0, 1, 1, "Shows REC or PLAY while active"},
     {2, "pulse", "Badge pulse", 1, 0, 1, 1, "Makes the badge breathe"},
@@ -59,6 +61,7 @@ inline constexpr Setting SETTINGS[] = {
     {4, "mirror", "Mirror inputs", 0, 0, 1, 1, "2-player levels: one tap, both move"},
     {4, "framefix", "Frame fixes", 0, 0, 1, 1, "Records and restores every tick"},
     {4, "respawn", "Instant respawn", 0, 0, 1, 1, "Skips the wait after dying"},
+    {4, "trail", "Hitbox trail", 0, 0, 1, 1, "Needs Show hitboxes"},
 };
 
 // Cached so per-frame code never touches the save file's JSON.

@@ -332,17 +332,19 @@ protected:
         if (files.isErr()) return;
         for (auto const& path : files.unwrap()) {
             std::string full = path.string();
-            if (!full.ends_with(".gdr2") || file::readString(full + ".done").isOk()) continue;
+            size_t cut = full.ends_with(".gdr2") ? 5 : full.ends_with(".gdr") ? 4 : full.ends_with(".gdr.json") ? 9 : 0;
+            if (!cut || file::readString(full + ".done").isOk()) continue;
             auto bytes = file::readBinary(path);
             if (bytes.isErr()) continue;
             auto data = bytes.unwrap();
             std::string error;
-            auto macro = flux::fromGdr(data, error);
-            auto base = full.substr(0, full.size() - 5);
+            auto macro = cut == 5 ? flux::fromGdr(data, error) : flux::fromGdr1(data, error);
+            auto base = full.substr(0, full.size() - cut);
             if (macro) {
                 macro->name = base.substr(base.find_last_of('/') + 1);
                 macro->date = static_cast<long long>(std::time(nullptr));
-                if (file::writeStringSafe(base + "-imported.flux", macro->serialize()).isErr()) continue;
+                auto target = base + (cut == 5 ? "-imported.flux" : "-old.flux");
+                if (file::writeStringSafe(target, macro->serialize()).isErr()) continue;
                 notify("FLUX: replay imported (timing may differ)");
             } else {
                 notify("FLUX import: " + error);

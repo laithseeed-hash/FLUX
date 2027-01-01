@@ -34,3 +34,7 @@ CPMAddPackage(
     OPTIONS "LIBGDR_BUILD_TESTS OFF"
 )
 target_link_libraries(${PROJECT_NAME} libGDR)
+
+# JSON and msgpack reader for older .gdr replays.
+CPMAddPackage("gh:nlohmann/json@3.11.3")
+target_link_libraries(${PROJECT_NAME} nlohmann_json::nlohmann_json)
