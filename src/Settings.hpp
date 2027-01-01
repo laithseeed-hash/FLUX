@@ -49,6 +49,7 @@ inline constexpr Setting SETTINGS[] = {
     {4, "framestep", "Frame step (beta)", 0, 0, 1, 1, "Freeze and advance tick by tick"},
     {4, "practicefix", "Practice fix", 1, 0, 1, 1, "Restores speed at checkpoints"},
     {4, "seedlock", "Lock random seed", 1, 0, 1, 1, "Same random triggers on replay"},
+    {4, "loop", "Loop playback", 0, 0, 1, 1, "Restarts when a replay finishes"},
 };
 
 // Cached so per-frame code never touches the save file's JSON.

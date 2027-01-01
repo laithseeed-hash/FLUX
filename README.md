@@ -5,9 +5,9 @@ A Geometry Dash macro recorder and playback Geode mod (Geometry Dash 2.2091, Geo
 Tap the floating FLUX button, or the one on the pause screen.
 
 - **Record / Play / Stop**: tick-based macros, 10 slots per level, practice checkpoints supported.
-- **Library**: search, sort, favorite, copy to a level, delete. Macro files are `.flux` files in the mod's save folder.
+- **Library**: search, sort, folders, favorite, copy to a level, backup, and `.gdr2` import and export. Macro files are `.flux` files in the mod's save folder.
 - **Editor**: move, resize, add and delete presses, with undo and revert.
 - **Safety**: overwrite prompts, recovery copy on pause, safe mode for replays and speed changes.
-- **Extras**: themes, HUD, click effects, speed control with matching audio, noclip for testing (never counted).
+- **Extras**: themes, HUD timer, click effects, speed with matching audio, loop playback, practice fix, random seed lock, hitboxes, frame step (beta), noclip for testing (never counted).
 
 Turn off Click Between Frames while recording and playing.

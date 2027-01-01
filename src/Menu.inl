@@ -105,6 +105,7 @@ protected:
     struct Entry { asp::fs::Path path; std::string file; flux::Macro macro; };
     std::vector<Entry> m_library;
     bool m_thisLevel = false;
+    std::string m_folder; // shown folder, empty = all
     TextInput* m_name = nullptr;
     CCLabelBMFont* m_info = nullptr;
     Box* m_border = nullptr;
@@ -378,6 +379,7 @@ protected:
         for (int i = 0; i < static_cast<int>(m_library.size()); ++i) {
             auto const& e = m_library[i];
             auto pl = PlayLayer::get();
+            if (!m_folder.empty() && e.macro.folder != m_folder) continue;
             if (m_thisLevel && pl && e.macro.level != std::string(pl->m_level->m_levelName)) continue;
             if (lower(e.macro.name + " " + e.macro.level + " " + e.file).find(m_query) != std::string::npos) {
                 found.push_back(i);
@@ -416,6 +418,7 @@ protected:
             }
             info += " | " + std::to_string(e.macro.inputs.size()) + " inputs";
             info += " | " + flux::Macro::clock(e.macro.duration());
+            if (!e.macro.folder.empty()) info = "[" + e.macro.folder + "] " + info;
             if (e.macro.twoPlayer()) info += " | 2P";
             for (int j = 0; j < static_cast<int>(m_library.size()); ++j) {
                 if (j != i && e.macro.sameInputs(m_library[j].macro)) {
@@ -440,10 +443,31 @@ protected:
         }
         char const* sorts[] = {"Newest", "Name", "Inputs"};
         this->enter(this->pill(sorts[std::clamp(sort, 0, 2)], 76.f, 26.f, OFF_COLOR, {144.f, 34.f}, menu_selector(FluxMenu::onSort), 0));
+        if (!this->folders().empty()) {
+            std::string label = m_folder.empty() ? "Folders" : m_folder.substr(0, 9);
+            this->enter(this->pill(label.c_str(), 80.f, 24.f, OFF_COLOR, {176.f, 246.f}, menu_selector(FluxMenu::onFolder), 0));
+        }
         if (PlayLayer::get()) {
             this->enter(this->pill(m_thisLevel ? "This level" : "All levels", 76.f, 26.f, OFF_COLOR, {388.f, 34.f}, menu_selector(FluxMenu::onFilter), 0));
         }
         m_color = {0, 0, 0};
+    }
+
+    std::set<std::string> folders() const {
+        std::set<std::string> names;
+        for (auto const& e : m_library) {
+            if (!e.macro.folder.empty()) names.insert(e.macro.folder);
+        }
+        return names;
+    }
+
+    // Steps through: all, then each folder, then all again.
+    void onFolder(CCObject*) {
+        auto names = this->folders();
+        auto next = names.upper_bound(m_folder);
+        m_folder = next == names.end() ? "" : *next;
+        m_list = 0;
+        this->later();
     }
 
     void onFilter(CCObject*) {

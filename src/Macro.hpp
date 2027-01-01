@@ -36,6 +36,7 @@ inline uint64_t fingerprint(std::string const& data) {
 class Macro {
 public:
     std::string level; // level it was recorded on
+    std::string folder; // library folder, empty = none
     bool favorite = false;
     uint64_t seed = 0; // random seed locked while recording, 0 = none
     std::vector<Input> inputs;
@@ -176,6 +177,7 @@ public:
         out << "FLUX2\nname " << name << "\ndate " << date << '\n';
         if (!level.empty()) out << "level " << level << '\n';
         if (favorite) out << "fav 1\n";
+        if (!folder.empty()) out << "folder " << folder << '\n';
         if (seed) out << "seed " << seed << '\n';
         for (auto const& in : inputs) {
             out << in.tick << ' ' << in.button << ' ' << in.player1 << ' ' << in.down;
@@ -203,6 +205,7 @@ public:
             std::getline(in, line);
             if (line.rfind("level ", 0) == 0) macro.level = line.substr(6);
             else if (line == "fav 1") macro.favorite = true;
+            else if (line.rfind("folder ", 0) == 0) macro.folder = line.substr(7);
             else if (line.rfind("seed ", 0) == 0) {
                 std::istringstream row(line.substr(5));
                 if (!(row >> macro.seed)) return std::nullopt;

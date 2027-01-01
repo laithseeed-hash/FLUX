@@ -8,6 +8,7 @@
 #include <Geode/ui/ColorPickPopup.hpp>
 #include <asp/fs.hpp>
 #include <algorithm>
+#include <set>
 #include <Geode/modify/CCScheduler.hpp>
 
 #include <ctime>
@@ -125,6 +126,7 @@ void writeSlot(PlayLayer* pl, int slot) {
     auto old = readSlot(pl, slot);
     if (bot.macro.name.empty() && old) bot.macro.name = old->name;
     bot.macro.favorite = old && old->favorite;
+    if (bot.macro.folder.empty() && old) bot.macro.folder = old->folder;
     bot.macro.level = std::string(pl->m_level->m_levelName);
     bot.macro.date = static_cast<long long>(std::time(nullptr));
     auto res = file::writeStringSafe(macroPath(pl->m_level, slot), bot.macro.serialize());
@@ -242,6 +244,7 @@ class $modify(GJBaseGameLayer) {
 class $modify(PlayLayer) {
     struct Fields {
         bool drewHitboxes = false;
+        bool restarting = false;
         std::map<CheckpointObject*, std::array<PlayerState, 2>> states;
     };
 
@@ -261,6 +264,7 @@ class $modify(PlayLayer) {
     }
 
     void resetLevel() {
+        m_fields->restarting = false;
         bot.repressed.clear();
         bot.resetting = true;
         PlayLayer::resetLevel();
@@ -329,6 +333,14 @@ class $modify(PlayLayer) {
     }
 
     void levelComplete() {
+        if (bot.mode == Mode::Playing && flux::get("loop")) {
+            if (m_fields->restarting) return;
+            m_fields->restarting = true;
+            queueInMainThread([self = Ref<PlayLayer>(this)] {
+                if (PlayLayer::get() == self.data()) self->resetLevelFromStart();
+            });
+            return;
+        }
         if (bot.mode == Mode::Recording && flux::get("autosave")) save(this, false);
         bot.mode = Mode::Idle;
         bool safe = bot.noclipped || (bot.tainted && flux::get("safe"));

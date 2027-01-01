@@ -25,6 +25,17 @@ protected:
         box(m_mainLayer, 400.f, 38.f, {255, 255, 255}, 14, {220.f, 167.f}, -1);
         text(m_mainLayer, "P1", .25f, {30.f, 222.f})->setOpacity(150);
         text(m_mainLayer, "P2", .25f, {30.f, 180.f})->setOpacity(150);
+        auto folder = TextInput::create(140.f, "Folder");
+        folder->setCommonFilter(CommonFilter::Name);
+        folder->setMaxCharCount(14);
+        folder->setScale(.6f);
+        folder->setPosition({372.f, 252.f});
+        folder->setString(m_macro.folder);
+        folder->setCallback([this](std::string const& value) {
+            m_macro.folder = value;
+            m_dirty = true;
+        });
+        m_mainLayer->addChild(folder, 1);
         m_canvas = CCDrawNode::create();
         m_mainLayer->addChild(m_canvas, 1);
         m_info = text(m_mainLayer, "", .3f, {220.f, 134.f});
