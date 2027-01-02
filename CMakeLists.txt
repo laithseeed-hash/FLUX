@@ -36,5 +36,5 @@ CPMAddPackage(
 target_link_libraries(${PROJECT_NAME} libGDR)
 
 # JSON and msgpack reader for older .gdr replays.
-CPMAddPackage(NAME nlohmann_json GITHUB_REPOSITORY nlohmann/json GIT_TAG v3.11.3)
+CPMAddPackage("gh:nlohmann/json@3.11.3")
 target_link_libraries(${PROJECT_NAME} nlohmann_json::nlohmann_json)
